@@ -25,7 +25,6 @@ module.exports = {
   coverageDirectory: "coverage",
   moduleFileExtensions: ["ts", "js"],
   moduleNameMapper: {
-    "^rou3$": "<rootDir>/src/__tests__/rou3.mock.ts",
     "^(\\.{1,2}/.*)\\.js$": "$1",
   },
   verbose: true,
