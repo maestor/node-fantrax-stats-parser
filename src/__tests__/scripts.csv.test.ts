@@ -3,6 +3,7 @@ import os from "os";
 import path from "path";
 
 import { parseCsvFile } from "../../scripts/csv.js";
+import { DEFAULT_CSV_OUT_DIR } from "../config/index.js";
 import {
   mapGoalieData,
   mapPlayerData,
@@ -10,6 +11,10 @@ import {
 import type { RawData } from "../features/stats/types.js";
 
 describe("script CSV parser", () => {
+  test("defaults stats exports to the import staging directory", () => {
+    expect(path.resolve(DEFAULT_CSV_OUT_DIR)).toBe(path.resolve("csv", "temp"));
+  });
+
   test("keeps the last duplicate header and parses quoted values", async () => {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "ffhl-script-csv-"));
     const filePath = path.join(tempDir, "claims.csv");

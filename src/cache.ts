@@ -13,8 +13,7 @@ const getHeaderString = (req: IncomingMessage, name: string): string | undefined
   return undefined;
 };
 
-/** @internal Test-only export for cache helper coverage. */
-export const getDeployCacheSalt = (): string => {
+const getDeployCacheSalt = (): string => {
   return (
     process.env.VERCEL_GIT_COMMIT_SHA ||
     process.env.VERCEL_DEPLOYMENT_ID ||

@@ -10,6 +10,6 @@ createServer((req, res) => {
     res.end(error instanceof Error ? error.message : "Internal Server Error");
   });
 }).listen(port, () => {
-  // eslint-disable-next-line no-console
+  // biome-ignore lint/suspicious/noConsole: The local server prints its listening address.
   console.log(`Listening on http://localhost:${port}`);
 });

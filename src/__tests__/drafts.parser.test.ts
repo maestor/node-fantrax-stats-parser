@@ -3,6 +3,7 @@ import path from "path";
 import {
   buildEntryDraftOutputPath,
   buildOpeningDraftOutputPath,
+  DEFAULT_ENTRY_DRAFT_OUT_DIR,
   parseEntryDraftHtml,
   parseOpeningDraftHtml,
 } from "../features/drafts/parser.js";
@@ -429,10 +430,12 @@ Kierros 2
   test("builds the default entry draft file naming convention", () => {
     expect(
       buildEntryDraftOutputPath({
-        outDir: "tmp/drafts",
+        outDir: DEFAULT_ENTRY_DRAFT_OUT_DIR,
         season: 2025,
       }),
-    ).toBe(path.resolve("tmp/drafts", "entry-draft-2025.json"));
+    ).toBe(
+      path.resolve("src", "playwright", ".fantrax", "drafts", "entry-draft-2025.json"),
+    );
   });
 
   test("builds the default opening draft file naming convention", () => {
