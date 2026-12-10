@@ -6,7 +6,7 @@ TypeScript/Node API serving FFHL fantasy-hockey data from Turso/SQLite and gener
 
 ## Quick start
 
-Use Node.js `>=24 <25` and npm `>=10`.
+Use Node.js `26.x` and npm `>=10`.
 
 ```sh
 npm install

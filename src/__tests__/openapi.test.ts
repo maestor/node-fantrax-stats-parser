@@ -1,5 +1,5 @@
 import fs from "fs";
-import yaml from "js-yaml";
+import { load } from "js-yaml";
 import { createRequest, createResponse } from "node-mocks-http";
 import { send } from "../http/response.js";
 import { getOpenApiSpec, getSwaggerUi } from "../openapi.js";
@@ -21,7 +21,7 @@ describe("openapi", () => {
       const fakeYaml = "openapi: '3.0.3'";
       const fakeSpec = { openapi: "3.0.3", info: { title: "test" }, paths: {} };
       (fs.readFileSync as jest.Mock).mockReturnValue(fakeYaml);
-      (yaml.load as jest.Mock).mockReturnValue(fakeSpec);
+      (load as jest.Mock).mockReturnValue(fakeSpec);
 
       const req = createRequest();
       const res = createResponse();
@@ -57,7 +57,7 @@ describe("openapi", () => {
   describe("openapi.yaml smoke test", () => {
     test("file is parseable and contains required top-level keys", () => {
       const realFs = jest.requireActual<typeof fs>("fs");
-      const realYaml = jest.requireActual<typeof yaml>("js-yaml");
+      const realYaml = jest.requireActual<typeof import("js-yaml")>("js-yaml");
       const path = jest.requireActual<typeof import("path")>("path");
       const specPath = path.resolve(process.cwd(), "openapi.yaml");
       const raw = realFs.readFileSync(specPath, "utf8");

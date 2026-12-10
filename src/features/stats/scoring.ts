@@ -118,7 +118,7 @@ const applyScoresInternal = <
       const raw = Number(item[field]);
       const safeRaw = Number.isFinite(raw) ? raw : 0;
 
-      let relative = 0;
+      let relative: number;
 
       if (field === ("plusMinus" as K)) {
         const range = max - min;
@@ -399,7 +399,7 @@ const applyPositionScoresForGroup = (players: Player[]): void => {
       const raw = Number(player[field]);
       const safeRaw = Number.isFinite(raw) ? raw : 0;
 
-      let relative = 0;
+      let relative: number;
 
       if (field === "plusMinus") {
         const range = max - min;

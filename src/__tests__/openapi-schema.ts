@@ -1,13 +1,13 @@
 import fs from "fs";
 import path from "path";
 import { Ajv, type ValidateFunction } from "ajv";
-import yaml from "js-yaml";
+import { load } from "js-yaml";
 
 type CompiledValidator = ValidateFunction;
 
 const specPath = path.resolve(process.cwd(), "openapi.yaml");
 const rawSpec = fs.readFileSync(specPath, "utf8");
-const spec = yaml.load(rawSpec) as {
+const spec = load(rawSpec) as {
   components: { schemas: Record<string, unknown> };
 };
 

@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import yaml from "js-yaml";
+import { load } from "js-yaml";
 import type { IncomingMessage, ServerResponse } from "http";
 
 import { send } from "./http/response.js";
@@ -31,7 +31,7 @@ const swaggerHtml = `<!DOCTYPE html>
 
 export const getOpenApiSpec = (_req: IncomingMessage, res: ServerResponse): void => {
   const raw = fs.readFileSync(specPath, "utf8");
-  const spec = yaml.load(raw);
+  const spec = load(raw);
   res.setHeader("content-type", "application/json");
   send(res, 200, spec);
 };

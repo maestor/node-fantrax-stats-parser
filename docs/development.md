@@ -46,4 +46,6 @@ The UI's `npm run generate:types` reads the hosted schema by default. For an unp
 
 `npm run verify` runs lint:check → typecheck → unused → build → test:coverage. Reserve it for after review acceptance under AGENTS. Build output is `lib/`; `npm start` builds before serving. `lint:fix`, `unused:fix`, and `format` modify source, so inspect their diffs.
 
+`build` and `typecheck` use the native TypeScript 7 compiler through the `typescript-native` alias. The `typescript` alias supplies the TypeScript 6 compiler API required by ts-jest and typescript-eslint.
+
 [Testing](testing.md) owns test strategy and coverage. Project-local skills are vendored from `maestor/agent-skills`; load only the matching skill and required references instead of restating its workflow here.
