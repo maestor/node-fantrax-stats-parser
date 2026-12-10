@@ -17,7 +17,7 @@ Use `intelligence-testing` for real usage stories and the highest-signal failing
 
 [jest.config.cjs](../jest.config.cjs) owns the 100% statement/branch/function/line gates and exact exclusions. Do not lower thresholds or add coverage exclusions without discussion. Coverage includes runtime/domain modules; operational `src/playwright/**`, test infrastructure, entrypoint wrappers, and the thin DB client are excluded according to that config.
 
-Jest uses ts-jest, `NODE_OPTIONS=--experimental-vm-modules`, and `tsconfig.test.json` for compatibility with package-level ESM. Tests live under `src/__tests__/`.
+Jest uses SWC to transpile TypeScript to CommonJS with source maps. `NODE_OPTIONS=--experimental-vm-modules` lets Jest load ESM dependencies such as rou3. Run `npm run typecheck` to check types in source, scripts, and tests. Tests live under `src/__tests__/`.
 
 ## Choose the layer
 

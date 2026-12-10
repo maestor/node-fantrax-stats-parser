@@ -50,8 +50,7 @@ describe("helpers utilities", () => {
         createPlayer({ name: "Player B" }),
       ];
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const result = sortItemsByStatField(players, "unknown" as any);
+      const result = sortItemsByStatField(players, "unknown" as never);
 
       expect(result).toEqual(players);
     });
