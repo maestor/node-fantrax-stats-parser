@@ -87,31 +87,37 @@
   },
   "dependencies": {
     "@libsql/client": "^0.17.4",
-    "js-yaml": "^4.3.2",
+    "js-yaml": "^4.3.3",
     "rou3": "^0.8.1"
   },
   "devDependencies": {
-    "@aws-sdk/client-s3": "^3.1129.0",
+    "@aws-sdk/client-s3": "^3.1188.0",
     "@eslint/js": "^9.37.0",
     "@types/eslint__js": "^8.42.3",
     "@types/express": "^5.0.6",
     "@types/jest": "^30.0.0",
     "@types/js-yaml": "^4.0.9",
-    "@types/node": "^24.13.4",
+    "@types/node": "^24.19.4",
     "ajv": "^8.20.0",
-    "csv-parse": "^7.0.2",
+    "csv-parse": "^7.0.3",
     "dotenv": "^17.4.2",
     "eslint": "^9.39.5",
     "globals": "^16.5.0",
-    "jest": "^30.5.1",
+    "jest": "^30.5.2",
     "knip": "^5.88.1",
     "node-mocks-http": "^1.18.1",
-    "playwright": "^1.63.0",
-    "prettier": "^3.9.6",
-    "rimraf": "^6.1.3",
-    "ts-jest": "^29.4.12",
-    "tsx": "^4.23.13",
+    "playwright": "^1.65.2",
+    "prettier": "^3.10.2",
+    "rimraf": "^6.1.4",
+    "ts-jest": "^29.4.15",
+    "tsx": "^4.23.15",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.70.0"
+    "typescript-eslint": "^8.75.0"
+  },
+  "overrides": {
+    "glob@10 || 13": "^14.0.9",
+    "test-exclude": {
+      "minimatch": "^11.0.12"
+    }
   }
 }
