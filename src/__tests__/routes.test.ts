@@ -55,18 +55,8 @@ jest.mock("../features/finals/service");
 jest.mock("../shared/seasons");
 jest.mock("../shared/teams");
 jest.mock("../infra/snapshots/store", () => ({
+  ...jest.requireActual("../infra/snapshots/store"),
   loadSnapshot: jest.fn(),
-  getCareerGoaliesSnapshotKey: jest.fn(() => "career/goalies"),
-  getCareerPlayersSnapshotKey: jest.fn(() => "career/players"),
-  getCombinedSnapshotKey: jest.fn(
-    (kind: "players" | "goalies", report: string, teamId: string) =>
-      `${kind}/combined/${report}/team-${teamId}`,
-  ),
-  getPlayoffsLeaderboardSnapshotKey: jest.fn(() => "leaderboard/playoffs"),
-  getRegularLeaderboardSnapshotKey: jest.fn(() => "leaderboard/regular"),
-  getTransactionsLeaderboardSnapshotKey: jest.fn(
-    () => "leaderboard/transactions",
-  ),
 }));
 
 type RouteReq = Parameters<typeof getSeasons>[0];

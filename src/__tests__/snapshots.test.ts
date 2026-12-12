@@ -2,21 +2,21 @@ import path from "path";
 import fs from "fs/promises";
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import {
+  CAREER_GOALIES_SNAPSHOT_KEY,
+  CAREER_PLAYERS_SNAPSHOT_KEY,
+  PLAYOFFS_LEADERBOARD_SNAPSHOT_KEY,
+  REGULAR_LEADERBOARD_SNAPSHOT_KEY,
+  SNAPSHOT_MANIFEST_KEY,
+  TRANSACTIONS_LEADERBOARD_SNAPSHOT_KEY,
   createSnapshotR2Client,
-  getCareerGoaliesSnapshotKey,
   getCareerHighlightsSnapshotKey,
-  getCareerPlayersSnapshotKey,
   getCombinedSnapshotKey,
-  getPlayoffsLeaderboardSnapshotKey,
-  getRegularLeaderboardSnapshotKey,
   getSnapshotBucketName,
   getSnapshotCacheTtlMs,
   getSnapshotDir,
   getSnapshotFilePath,
-  getSnapshotManifestKey,
   getSnapshotObjectKey,
   getSnapshotPrefix,
-  getTransactionsLeaderboardSnapshotKey,
   isR2SnapshotConfigAvailable,
   loadSnapshot,
   resetSnapshotCacheForTests,
@@ -95,20 +95,20 @@ describe("snapshots", () => {
     expect(getSnapshotObjectKey("/career/players.json")).toBe(
       "snapshots/career/players.json",
     );
-    expect(getCareerPlayersSnapshotKey()).toBe("career/players");
-    expect(getCareerGoaliesSnapshotKey()).toBe("career/goalies");
+    expect(CAREER_PLAYERS_SNAPSHOT_KEY).toBe("career/players");
+    expect(CAREER_GOALIES_SNAPSHOT_KEY).toBe("career/goalies");
     expect(getCareerHighlightsSnapshotKey("most-teams-played")).toBe(
       "career/highlights/most-teams-played",
     );
-    expect(getRegularLeaderboardSnapshotKey()).toBe("leaderboard/regular");
-    expect(getPlayoffsLeaderboardSnapshotKey()).toBe("leaderboard/playoffs");
-    expect(getTransactionsLeaderboardSnapshotKey()).toBe(
+    expect(REGULAR_LEADERBOARD_SNAPSHOT_KEY).toBe("leaderboard/regular");
+    expect(PLAYOFFS_LEADERBOARD_SNAPSHOT_KEY).toBe("leaderboard/playoffs");
+    expect(TRANSACTIONS_LEADERBOARD_SNAPSHOT_KEY).toBe(
       "leaderboard/transactions",
     );
     expect(getCombinedSnapshotKey("players", "both", "7")).toBe(
       "players/combined/both/team-7",
     );
-    expect(getSnapshotManifestKey()).toBe("manifest");
+    expect(SNAPSHOT_MANIFEST_KEY).toBe("manifest");
   });
 
   test("uses environment overrides for snapshot settings", () => {
