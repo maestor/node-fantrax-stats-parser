@@ -24,55 +24,17 @@ import {
 import { mapGoalieData, mapPlayerData } from "../src/features/stats/mapping.js";
 import type { RawData } from "../src/features/stats/types.js";
 import { getDbClient } from "../src/db/client.js";
+import {
+  parseReportTypeArg,
+  parseSeasonArg,
+  parseTeamIdArgs,
+} from "./csv-filters.js";
 import { parseCsvFile } from "./csv.js";
-
-type ReportType = "regular" | "playoffs";
-
-const parseReportTypeArg = (args: string[]): ReportType | null => {
-  const reportTypeArg = args.find((arg) => arg.startsWith("--report-type="));
-  if (!reportTypeArg) return null;
-  const value = reportTypeArg.split("=")[1];
-  if (value !== "regular" && value !== "playoffs") {
-    throw new Error(`Invalid --report-type value: ${value}`);
-  }
-  return value;
-};
-
-const parseTeamIdArgs = (args: string[]): string[] | null => {
-  const rawTeamIds = args
-    .filter((arg) => arg.startsWith("--team-id="))
-    .flatMap((arg) => arg.slice("--team-id=".length).split(","))
-    .map((value) => value.trim())
-    .filter(Boolean);
-
-  if (rawTeamIds.length === 0) {
-    return null;
-  }
-
-  const uniqueTeamIds = new Set(rawTeamIds);
-  const validTeamIds = new Set(TEAMS.map((team) => team.id));
-  const invalidTeamId = [...uniqueTeamIds].find((teamId) => !validTeamIds.has(teamId));
-
-  if (invalidTeamId) {
-    throw new Error(
-      `Invalid --team-id value: ${invalidTeamId}. Valid values: ${TEAMS.map((team) => team.id).join(", ")}.`,
-    );
-  }
-
-  return TEAMS.map((team) => team.id).filter((teamId) =>
-    uniqueTeamIds.has(teamId),
-  );
-};
 
 const main = async () => {
   const args = process.argv.slice(2);
   const onlyCurrentSeason = args.includes("--current-only");
-  const seasonArg = args.find((arg) => arg.startsWith("--season="));
-  const seasonFilter =
-    seasonArg !== undefined ? Number(seasonArg.split("=")[1]) : null;
-  if (seasonArg !== undefined && !Number.isFinite(seasonFilter)) {
-    throw new Error(`Invalid --season value: ${seasonArg.split("=")[1]}`);
-  }
+  const seasonFilter = parseSeasonArg(args);
   const reportTypeFilter = parseReportTypeArg(args);
   const teamIdsFilter = parseTeamIdArgs(args);
   const dryRun = args.includes("--dry-run");

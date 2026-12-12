@@ -3,10 +3,16 @@
 import dotenv from "dotenv";
 dotenv.config();
 
-import { GetObjectCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
+import {
+  GetObjectCommand,
+  ListObjectsV2Command,
+  type S3Client,
+} from "@aws-sdk/client-s3";
 import fs from "fs";
 import path from "path";
-import { Readable } from "stream";
+import type { Readable } from "node:stream";
+import { buffer as consumeBuffer } from "node:stream/consumers";
+import { connectCsvBackup } from "./r2-csv.js";
 
 const RAW_PREFIX = "rawFiles/";
 
@@ -27,34 +33,6 @@ const parseArgs = (args: string[]): DownloadOptions => {
     dryRun: args.includes("--dry-run"),
     force: args.includes("--force"),
   };
-};
-
-const getEnvOrThrow = (key: string): string => {
-  const value = process.env[key];
-  if (!value) {
-    throw new Error(`Missing environment variable: ${key}`);
-  }
-  return value;
-};
-
-const createR2Client = (): S3Client => {
-  return new S3Client({
-    region: "auto",
-    endpoint: getEnvOrThrow("R2_ENDPOINT"),
-    credentials: {
-      accessKeyId: getEnvOrThrow("R2_ACCESS_KEY_ID"),
-      secretAccessKey: getEnvOrThrow("R2_SECRET_ACCESS_KEY"),
-    },
-  });
-};
-
-const streamToBuffer = async (stream: Readable): Promise<Buffer> => {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    stream.on("data", (chunk) => chunks.push(chunk));
-    stream.on("error", reject);
-    stream.on("end", () => resolve(Buffer.concat(chunks)));
-  });
 };
 
 const listAllRawKeys = async (
@@ -89,8 +67,7 @@ const listAllRawKeys = async (
 
 const main = async () => {
   const options = parseArgs(process.argv.slice(2));
-  const bucketName = getEnvOrThrow("R2_BUCKET_NAME");
-  const client = createR2Client();
+  const { client, bucketName } = connectCsvBackup();
   const targetDir = path.resolve(process.cwd(), "csv", "temp");
 
   console.info("📥 Downloading raw CSV files from R2...");
@@ -146,7 +123,7 @@ const main = async () => {
         continue;
       }
 
-      const body = await streamToBuffer(response.Body as Readable);
+      const body = await consumeBuffer(response.Body as Readable);
       fs.writeFileSync(localPath, body);
       console.info(`  ✅ Saved: ${localPath}`);
       stats.downloaded++;

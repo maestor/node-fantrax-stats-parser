@@ -5,10 +5,12 @@ dotenv.config();
 
 import fs from "fs";
 import path from "path";
-import crypto from "crypto";
-import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-
-type ReportType = "regular" | "playoffs";
+import {
+  type CsvReportType,
+  parseReportTypeArg,
+  parseSeasonArg,
+} from "./csv-filters.js";
+import { connectCsvBackup, putCsv } from "./r2-csv.js";
 
 interface UploadStats {
   checked: number;
@@ -21,50 +23,11 @@ interface UploadStats {
 
 type ParsedRawFile = {
   teamId: string;
-  reportType: ReportType;
+  reportType: CsvReportType;
   seasonStartYear: number;
 };
 
 const RAW_PREFIX = "rawFiles";
-
-const getEnvOrThrow = (key: string): string => {
-  const value = process.env[key];
-  if (!value) {
-    throw new Error(`Missing environment variable: ${key}`);
-  }
-  return value;
-};
-
-const createR2Client = (): S3Client => {
-  return new S3Client({
-    region: "auto",
-    endpoint: getEnvOrThrow("R2_ENDPOINT"),
-    credentials: {
-      accessKeyId: getEnvOrThrow("R2_ACCESS_KEY_ID"),
-      secretAccessKey: getEnvOrThrow("R2_SECRET_ACCESS_KEY"),
-    },
-  });
-};
-
-const parseSeasonArg = (args: string[]): number | null => {
-  const seasonArg = args.find((arg) => arg.startsWith("--season="));
-  if (!seasonArg) return null;
-  const value = Number(seasonArg.split("=")[1]);
-  if (!Number.isFinite(value)) {
-    throw new Error(`Invalid --season value: ${seasonArg.split("=")[1]}`);
-  }
-  return value;
-};
-
-const parseReportTypeArg = (args: string[]): ReportType | null => {
-  const reportTypeArg = args.find((arg) => arg.startsWith("--report-type="));
-  if (!reportTypeArg) return null;
-  const value = reportTypeArg.split("=")[1];
-  if (value !== "regular" && value !== "playoffs") {
-    throw new Error(`Invalid --report-type value: ${value}`);
-  }
-  return value;
-};
 
 const parseRawFileName = (fileName: string): ParsedRawFile | null => {
   const match = fileName.match(
@@ -79,13 +42,9 @@ const parseRawFileName = (fileName: string): ParsedRawFile | null => {
 
   return {
     teamId,
-    reportType: reportType as ReportType,
+    reportType: reportType as CsvReportType,
     seasonStartYear,
   };
-};
-
-const calculateMD5 = (content: Buffer): string => {
-  return crypto.createHash("md5").update(content).digest("hex");
 };
 
 const main = async () => {
@@ -96,8 +55,7 @@ const main = async () => {
   const reportTypeFilter = parseReportTypeArg(args);
 
   const tempDir = path.resolve(process.cwd(), "csv", "temp");
-  const bucketName = getEnvOrThrow("R2_BUCKET_NAME");
-  const client = createR2Client();
+  const { client, bucketName } = connectCsvBackup();
 
   console.info("🚀 Starting raw CSV upload to R2...");
   console.info(`   Source: ${tempDir}`);
@@ -158,20 +116,10 @@ const main = async () => {
       }
 
       const content = fs.readFileSync(localPath);
-      await client.send(
-        new PutObjectCommand({
-          Bucket: bucketName,
-          Key: r2Key,
-          Body: content,
-          ContentType: "text/csv",
-          Metadata: {
-            "upload-date": new Date().toISOString(),
-            "md5-hash": calculateMD5(content),
-            "source-path": "csv/temp",
-            "raw-file": "true",
-          },
-        }),
-      );
+      await putCsv(client, bucketName, r2Key, content, {
+        "source-path": "csv/temp",
+        "raw-file": "true",
+      });
       console.info(`  ✅ Uploaded: ${r2Key}`);
       stats.uploaded++;
 

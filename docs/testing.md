@@ -12,7 +12,7 @@ Use `intelligence-testing` for real usage stories and the highest-signal failing
 | `npm run test:integration` | DB-backed tests in-band with temporary SQLite files |
 | `npm run test:imports` | Browser-free regular/playoff import behavior tests |
 | `npm run test:playwright:login` | Browser-free manual-login session and secret export checks |
-| `npm run test:automation` | Daily orchestration/checkpoints, strict scrape recovery, seasonal DB imports and pipeline failures |
+| `npm run test:automation` | Daily orchestration/checkpoints, strict scrape recovery, seasonal DB imports, pipeline failures, and CSV backup transfers |
 | `npm run verify` | Lint, types, Knip, build, coverage after acceptance |
 
 The [CI workflow](../.github/workflows/ci.yml) runs only for pull requests targeting `main`.
@@ -41,8 +41,12 @@ The scenarios protect historical/current date parameters, team-specific playoff 
 
 The login checks run the real login CLI with fixture browser/API boundaries and temporary files. They cover initial export, renewal without archive DOM elements, failed or incomplete league-list responses, cancellation, secret-size rejection, private file permissions, and full session recovery from gzip + Base64 without launching a browser or accessing live Fantrax.
 
-## Coverage gaps and exports
+## Automation fixtures
 
-`test:automation` runs the coordinator with subprocess fixtures and real temporary SQLite metadata, plus result importers against the production schema in temporary SQLite databases. It verifies current-season routing, Helsinki date transitions, offseason transactions, finalization/retry/correction behavior, historical-data preservation, strict scrape failure, explicit environment precedence, and secret restoration. External download/browser/snapshot process boundaries are fixtures; no live Fantrax requests, production DB writes, or R2 uploads occur. CI runs these operational checks alongside the existing import and login checks.
+`test:automation` runs the coordinator with subprocess fixtures and real temporary SQLite metadata, plus result importers against the production schema in temporary SQLite databases. It verifies current-season routing, Helsinki date transitions, offseason transactions, finalization/retry/correction behavior, historical-data preservation, strict scrape failure, explicit environment precedence, and secret restoration. Fixtures stand in for external downloads, browsers, and snapshot subprocesses.
+
+The suite also runs the CSV backup commands with a fixture S3 client and temporary files to verify filters, object keys and metadata, manifests, pagination, dry runs, overwrites, and transfer errors. CI runs these checks alongside the import and login checks.
+
+## Coverage gaps and exports
 
 If realistic coverage is difficult, explain the gap and propose integration or boundary-mocking options before changing exclusions. A covered helper can still be unused at runtime: `npm run unused` checks production exports separately. [Development](development.md#code-conventions) owns the `@internal` convention.

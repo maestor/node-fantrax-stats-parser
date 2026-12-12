@@ -3,15 +3,14 @@
 import dotenv from "dotenv";
 dotenv.config();
 
-import crypto from "crypto";
 import fs from "fs";
-import { HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 
 import { CURRENT_SEASON } from "../src/config/index.js";
 import {
   DEFAULT_TRANSACTIONS_OUT_DIR,
   parseTransactionCsvFileName,
 } from "../src/features/transactions/files.js";
+import { connectCsvBackup, uploadCsvIfNeeded } from "./r2-csv.js";
 
 type UploadOptions = {
   currentOnly: boolean;
@@ -60,74 +59,6 @@ const parseArgs = (args: string[]): UploadOptions => {
   };
 };
 
-const getEnvOrThrow = (key: string): string => {
-  const value = process.env[key];
-  if (!value) {
-    throw new Error(`Missing environment variable: ${key}`);
-  }
-  return value;
-};
-
-const createR2Client = (): S3Client =>
-  new S3Client({
-    region: "auto",
-    endpoint: getEnvOrThrow("R2_ENDPOINT"),
-    credentials: {
-      accessKeyId: getEnvOrThrow("R2_ACCESS_KEY_ID"),
-      secretAccessKey: getEnvOrThrow("R2_SECRET_ACCESS_KEY"),
-    },
-  });
-
-const calculateMD5 = (content: Buffer): string =>
-  crypto.createHash("md5").update(content).digest("hex");
-
-const fileExistsInR2 = async (
-  client: S3Client,
-  bucket: string,
-  key: string,
-): Promise<boolean> => {
-  try {
-    await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-const uploadFile = async (
-  client: S3Client,
-  bucket: string,
-  localPath: string,
-  r2Key: string,
-  forceUpload: boolean,
-): Promise<"uploaded" | "skipped"> => {
-  const content = fs.readFileSync(localPath);
-
-  if (!forceUpload) {
-    const exists = await fileExistsInR2(client, bucket, r2Key);
-    if (exists) {
-      console.info(`  Skipped existing object: ${r2Key}`);
-      return "skipped";
-    }
-  }
-
-  await client.send(
-    new PutObjectCommand({
-      Bucket: bucket,
-      Key: r2Key,
-      Body: content,
-      ContentType: "text/csv",
-      Metadata: {
-        "upload-date": new Date().toISOString(),
-        "md5-hash": calculateMD5(content),
-      },
-    }),
-  );
-
-  console.info(`  Uploaded: ${r2Key}`);
-  return "uploaded";
-};
-
 const main = async () => {
   const options = parseArgs(process.argv.slice(2));
   const sourceDir = DEFAULT_TRANSACTIONS_OUT_DIR;
@@ -158,8 +89,7 @@ const main = async () => {
     return;
   }
 
-  const bucketName = getEnvOrThrow("R2_BUCKET_NAME");
-  const client = createR2Client();
+  const { client, bucketName } = connectCsvBackup();
   const stats: UploadStats = {
     checked: 0,
     errors: 0,
@@ -201,16 +131,18 @@ const main = async () => {
         continue;
       }
 
-      const result = await uploadFile(
+      const uploaded = await uploadCsvIfNeeded(
         client,
         bucketName,
         localPath,
         r2Key,
         options.force || parsed.seasonStartYear === CURRENT_SEASON,
       );
-      if (result === "uploaded") {
+      if (uploaded) {
+        console.info(`  Uploaded: ${r2Key}`);
         stats.uploaded++;
       } else {
+        console.info(`  Skipped existing object: ${r2Key}`);
         stats.skipped++;
       }
     } catch (error) {
