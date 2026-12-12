@@ -59,45 +59,38 @@ export const getQueryParam = (
   return value === null ? undefined : value;
 };
 
+const sendRouteResult = (
+  req: IncomingMessage | undefined,
+  res: ServerResponse,
+  { data, dataSource, etag }: HandlerResult & { etag?: string },
+): void => {
+  if (etag !== undefined) setCachedOkHeaders(res, etag);
+  res.setHeader(DATA_SOURCE_HEADER, dataSource);
+  if (etag !== undefined && isIfNoneMatchHit(req, etag)) {
+    res.statusCode = 304;
+    res.end();
+    return;
+  }
+  send(res, HTTP_STATUS.OK, data);
+};
+
 export const withErrorHandlingCached = async (
   req: IncomingMessage | undefined,
   res: ServerResponse,
   handler: () => Promise<HandlerResult>,
 ) => {
   const cacheKey = req ? buildCacheKey(req) : undefined;
-  if (cacheKey) {
-    const cached = responseCache.get(cacheKey);
-    if (cached) {
-      setCachedOkHeaders(res, cached.etag);
-      res.setHeader(DATA_SOURCE_HEADER, cached.dataSource);
-      if (isIfNoneMatchHit(req, cached.etag)) {
-        res.statusCode = 304;
-        res.end();
-        return;
-      }
-      send(res, HTTP_STATUS.OK, cached.data);
-      return;
-    }
-  }
+  const cached = cacheKey ? responseCache.get(cacheKey) : undefined;
+  if (cached) return sendRouteResult(req, res, cached);
 
   try {
-    const result = await handler();
-    const { data, dataSource } = result;
+    const { data, dataSource } = await handler();
+    let etag: string | undefined;
     if (cacheKey) {
-      const etag = makeEtagForJson(data);
-      responseCache.set(cacheKey, { etag, data, dataSource });
-      setCachedOkHeaders(res, etag);
-      res.setHeader(DATA_SOURCE_HEADER, dataSource);
-      if (req && isIfNoneMatchHit(req, etag)) {
-        res.statusCode = 304;
-        res.end();
-        return;
-      }
+      etag = makeEtagForJson(data);
+      responseCache.set(cacheKey, { data, dataSource, etag });
     }
-    if (!cacheKey) {
-      res.setHeader(DATA_SOURCE_HEADER, dataSource);
-    }
-    send(res, HTTP_STATUS.OK, data);
+    sendRouteResult(req, res, { data, dataSource, etag });
   } catch (error) {
     setNoStoreHeaders(res);
     send(res, getStatusCode(error), getErrorBody(error));

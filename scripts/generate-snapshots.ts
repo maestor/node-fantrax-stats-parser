@@ -31,19 +31,19 @@ import {
   getTransactionLeaderboardData,
 } from "../src/features/leaderboard/service.js";
 import {
+  CAREER_GOALIES_SNAPSHOT_KEY,
+  CAREER_PLAYERS_SNAPSHOT_KEY,
+  PLAYOFFS_LEADERBOARD_SNAPSHOT_KEY,
+  REGULAR_LEADERBOARD_SNAPSHOT_KEY,
+  SNAPSHOT_MANIFEST_KEY,
+  TRANSACTIONS_LEADERBOARD_SNAPSHOT_KEY,
   createSnapshotR2Client,
-  getCareerGoaliesSnapshotKey,
   getCareerHighlightsSnapshotKey,
-  getCareerPlayersSnapshotKey,
   getCombinedSnapshotKey,
-  getPlayoffsLeaderboardSnapshotKey,
-  getRegularLeaderboardSnapshotKey,
   getSnapshotBucketName,
   getSnapshotFilePath,
-  getSnapshotManifestKey,
   getSnapshotObjectKey,
   getSnapshotPrefix,
-  getTransactionsLeaderboardSnapshotKey,
   isR2SnapshotConfigAvailable,
   loadSnapshot,
 } from "../src/infra/snapshots/store.js";
@@ -155,12 +155,12 @@ const buildSnapshotEntries = async (
 
   if (config.scopes.includes("career")) {
     entries.push({
-      key: getCareerPlayersSnapshotKey(),
+      key: CAREER_PLAYERS_SNAPSHOT_KEY,
       data: await getCareerPlayersData(),
       bytes: 0,
     });
     entries.push({
-      key: getCareerGoaliesSnapshotKey(),
+      key: CAREER_GOALIES_SNAPSHOT_KEY,
       data: await getCareerGoaliesData(),
       bytes: 0,
     });
@@ -178,7 +178,7 @@ const buildSnapshotEntries = async (
 
   if (config.scopes.includes("leaderboard-regular")) {
     entries.push({
-      key: getRegularLeaderboardSnapshotKey(),
+      key: REGULAR_LEADERBOARD_SNAPSHOT_KEY,
       data: await getRegularLeaderboardData(),
       bytes: 0,
     });
@@ -186,7 +186,7 @@ const buildSnapshotEntries = async (
 
   if (config.scopes.includes("leaderboard-playoffs")) {
     entries.push({
-      key: getPlayoffsLeaderboardSnapshotKey(),
+      key: PLAYOFFS_LEADERBOARD_SNAPSHOT_KEY,
       data: await getPlayoffLeaderboardData(),
       bytes: 0,
     });
@@ -194,7 +194,7 @@ const buildSnapshotEntries = async (
 
   if (config.scopes.includes("transactions")) {
     entries.push({
-      key: getTransactionsLeaderboardSnapshotKey(),
+      key: TRANSACTIONS_LEADERBOARD_SNAPSHOT_KEY,
       data: await getTransactionLeaderboardData(),
       bytes: 0,
     });
@@ -232,8 +232,8 @@ const buildSnapshotEntries = async (
 const loadExistingManifest = async (): Promise<SnapshotManifest | null> => {
   try {
     return await retryR2Operation(
-      `snapshot manifest lookup ${getSnapshotManifestKey()}`,
-      () => loadSnapshot<SnapshotManifest>(getSnapshotManifestKey()),
+      `snapshot manifest lookup ${SNAPSHOT_MANIFEST_KEY}`,
+      () => loadSnapshot<SnapshotManifest>(SNAPSHOT_MANIFEST_KEY),
       logR2Retry,
     );
   } catch (error) {
@@ -338,15 +338,15 @@ const main = async () => {
     existingManifest,
   );
   const manifestBody = JSON.stringify(manifest, null, 2);
-  writeSnapshotFile(getSnapshotManifestKey(), manifestBody);
+  writeSnapshotFile(SNAPSHOT_MANIFEST_KEY, manifestBody);
 
   if (shouldUploadToR2()) {
     await uploadSnapshotFile(
-      getSnapshotManifestKey(),
+      SNAPSHOT_MANIFEST_KEY,
       manifestBody,
       generatedAt,
     );
-    logR2UploadSuccess(getSnapshotManifestKey(), uploadProgress);
+    logR2UploadSuccess(SNAPSHOT_MANIFEST_KEY, uploadProgress);
   }
 
   console.info(`✅ Snapshot generation complete (${entries.length} payloads)`);

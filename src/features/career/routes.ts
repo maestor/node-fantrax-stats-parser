@@ -14,9 +14,9 @@ import {
 } from "../../config/index.js";
 import { ERROR_MESSAGES, HTTP_STATUS } from "../../shared/http.js";
 import {
-  getCareerGoaliesSnapshotKey,
+  CAREER_GOALIES_SNAPSHOT_KEY,
+  CAREER_PLAYERS_SNAPSHOT_KEY,
   getCareerHighlightsSnapshotKey,
-  getCareerPlayersSnapshotKey,
 } from "../../infra/snapshots/store.js";
 import {
   getQueryParam,
@@ -57,7 +57,7 @@ export const getCareerGoalie: RouteHandler<{ id: string }> = async (req, res) =>
 
 export const getCareerPlayers: RouteHandler = async (req, res) => {
   await withErrorHandlingCached(req, res, () =>
-    loadSnapshotOrFallback(getCareerPlayersSnapshotKey(), () =>
+    loadSnapshotOrFallback(CAREER_PLAYERS_SNAPSHOT_KEY, () =>
       getCareerPlayersData(),
     ),
   );
@@ -65,7 +65,7 @@ export const getCareerPlayers: RouteHandler = async (req, res) => {
 
 export const getCareerGoalies: RouteHandler = async (req, res) => {
   await withErrorHandlingCached(req, res, () =>
-    loadSnapshotOrFallback(getCareerGoaliesSnapshotKey(), () =>
+    loadSnapshotOrFallback(CAREER_GOALIES_SNAPSHOT_KEY, () =>
       getCareerGoaliesData(),
     ),
   );

@@ -173,30 +173,22 @@ export const loadSnapshot = async <T>(
   }
 };
 
-export const getCareerPlayersSnapshotKey = (): string => "career/players";
-
-export const getCareerGoaliesSnapshotKey = (): string => "career/goalies";
+export const CAREER_GOALIES_SNAPSHOT_KEY = "career/goalies";
+export const CAREER_PLAYERS_SNAPSHOT_KEY = "career/players";
+export const PLAYOFFS_LEADERBOARD_SNAPSHOT_KEY = "leaderboard/playoffs";
+export const REGULAR_LEADERBOARD_SNAPSHOT_KEY = "leaderboard/regular";
+export const TRANSACTIONS_LEADERBOARD_SNAPSHOT_KEY = "leaderboard/transactions";
+export const SNAPSHOT_MANIFEST_KEY = "manifest";
 
 export const getCareerHighlightsSnapshotKey = (
   type: CareerHighlightType,
 ): string => `career/highlights/${type}`;
-
-export const getRegularLeaderboardSnapshotKey = (): string =>
-  "leaderboard/regular";
-
-export const getPlayoffsLeaderboardSnapshotKey = (): string =>
-  "leaderboard/playoffs";
-
-export const getTransactionsLeaderboardSnapshotKey = (): string =>
-  "leaderboard/transactions";
 
 export const getCombinedSnapshotKey = (
   kind: "players" | "goalies",
   report: Report,
   teamId: string,
 ): string => `${kind}/combined/${report}/team-${teamId}`;
-
-export const getSnapshotManifestKey = (): string => "manifest";
 
 /** @internal Test-only export for clearing snapshot caches between tests. */
 export const resetSnapshotCacheForTests = (): void => {

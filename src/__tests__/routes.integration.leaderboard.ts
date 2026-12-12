@@ -8,6 +8,7 @@ import {
   getTransactionsLeaderboard,
 } from "../features/leaderboard/routes.js";
 import { HTTP_STATUS } from "../shared/http.js";
+import { resetRouteCachesForTests } from "../shared/route-utils.js";
 import { createIntegrationDb } from "./integration-db.js";
 import { expectArraySchema } from "./openapi-schema.js";
 import {
@@ -825,7 +826,7 @@ export const registerLeaderboardRouteIntegrationTests = (): void => {
       }
     });
 
-    test("serves cached last-modified responses with a real ETag/304 flow", async () => {
+    test("revalidates last-modified with the same headers on cold and warm caches", async () => {
       const db = await createIntegrationDb();
 
       try {
@@ -847,17 +848,33 @@ export const registerLeaderboardRouteIntegrationTests = (): void => {
         expect(firstRes.getHeader("x-stats-data-source")).toBe("db");
         expect(etag).toMatch(/^".+"$/);
 
-        const secondReq = createRequest({
-          method: "GET",
-          url: "/last-modified",
-          headers: { "if-none-match": etag },
-        });
-        const secondRes = createResponse();
+        const expectNotModified = async (url: string): Promise<void> => {
+          const req = createRequest({
+            method: "GET",
+            url,
+            headers: { "if-none-match": `W/${etag}` },
+          });
+          const res = createResponse();
+          res.setHeader("Vary", "accept-encoding");
 
-        await getLastModified(asRouteReq<LastModifiedRouteReq>(secondReq), secondRes);
+          await getLastModified(asRouteReq<LastModifiedRouteReq>(req), res);
 
-        expect(secondRes.statusCode).toBe(304);
-        expect(secondRes._getData()).toBe("");
+          expect(res.statusCode).toBe(304);
+          expect(res._getData()).toBe("");
+          expect(res.getHeader("etag")).toBe(etag);
+          expect(res.getHeader("x-stats-data-source")).toBe("db");
+          expect(res.getHeader("cache-control")).toBe(
+            "public, max-age=0, s-maxage=31536000, stale-while-revalidate=60",
+          );
+          expect(res.getHeader("vary")).toBe(
+            "accept-encoding, authorization, x-api-key",
+          );
+        };
+
+        resetRouteCachesForTests();
+        await expectNotModified("/last-modified");
+        await db.setLastModified("2026-03-11T12:00:00.000Z");
+        await expectNotModified("/api/last-modified/");
       } finally {
         await db.cleanup();
       }

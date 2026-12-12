@@ -5,9 +5,9 @@ import {
   getTransactionLeaderboardData,
 } from "./service.js";
 import {
-  getPlayoffsLeaderboardSnapshotKey,
-  getRegularLeaderboardSnapshotKey,
-  getTransactionsLeaderboardSnapshotKey,
+  PLAYOFFS_LEADERBOARD_SNAPSHOT_KEY,
+  REGULAR_LEADERBOARD_SNAPSHOT_KEY,
+  TRANSACTIONS_LEADERBOARD_SNAPSHOT_KEY,
 } from "../../infra/snapshots/store.js";
 import {
   loadSnapshotOrFallback,
@@ -19,7 +19,7 @@ export const getPlayoffsLeaderboard: RouteHandler = async (
   res,
 ) => {
   await withErrorHandlingCached(req, res, () =>
-    loadSnapshotOrFallback(getPlayoffsLeaderboardSnapshotKey(), () =>
+    loadSnapshotOrFallback(PLAYOFFS_LEADERBOARD_SNAPSHOT_KEY, () =>
       getPlayoffLeaderboardData(),
     ),
   );
@@ -30,7 +30,7 @@ export const getRegularLeaderboard: RouteHandler = async (
   res,
 ) => {
   await withErrorHandlingCached(req, res, () =>
-    loadSnapshotOrFallback(getRegularLeaderboardSnapshotKey(), () =>
+    loadSnapshotOrFallback(REGULAR_LEADERBOARD_SNAPSHOT_KEY, () =>
       getRegularLeaderboardData(),
     ),
   );
@@ -41,7 +41,7 @@ export const getTransactionsLeaderboard: RouteHandler = async (
   res,
 ) => {
   await withErrorHandlingCached(req, res, () =>
-    loadSnapshotOrFallback(getTransactionsLeaderboardSnapshotKey(), () =>
+    loadSnapshotOrFallback(TRANSACTIONS_LEADERBOARD_SNAPSHOT_KEY, () =>
       getTransactionLeaderboardData(),
     ),
   );
