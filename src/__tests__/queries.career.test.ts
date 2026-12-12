@@ -9,8 +9,7 @@ import { getDbClient } from "../db/client.js";
 import {
   getAllGoalieCareerRowsFromDb,
   getAllPlayerCareerRowsFromDb,
-  getClaimTransactionHighlightRowsFromDb,
-  getDropTransactionHighlightRowsFromDb,
+  getClaimDropTransactionHighlightRowsFromDb,
   getGoalieCareerRowsFromDb,
   getPlayerCareerRowsFromDb,
   getReunionTransactionHighlightRowsFromDb,
@@ -237,75 +236,39 @@ describe("db/queries", () => {
       });
     });
 
-    describe("getClaimTransactionHighlightRowsFromDb", () => {
-      test("returns grouped matched claim rows with canonical metadata", async () => {
-        const rows = [
-          {
-            entity_id: "p-claim",
-            name: "Claim King",
-            position: "F",
-            team_id: "7",
-            transaction_count: 3,
-          },
-        ];
+    describe("getClaimDropTransactionHighlightRowsFromDb", () => {
+      test.each(["claim", "drop"] as const)(
+        "binds the %s action and returns mapped per-team counts",
+        async (action) => {
+          mockExecute.mockResolvedValue({
+            rows: [
+              {
+                entity_id: "p009",
+                name: "Transaction Skater",
+                position: "F",
+                team_id: "7",
+                transaction_count: 3,
+              },
+            ],
+          });
 
-        mockExecute.mockResolvedValue({ rows });
+          const result = await getClaimDropTransactionHighlightRowsFromDb(action);
 
-        const result = await getClaimTransactionHighlightRowsFromDb();
-
-        expect(mockExecute).toHaveBeenCalledWith(
-          expect.stringContaining("FROM claim_event_items cei"),
-        );
-        expect(mockExecute).toHaveBeenCalledWith(
-          expect.stringContaining("cei.action_type = 'claim'"),
-        );
-        expect(mockExecute).toHaveBeenCalledWith(
-          expect.stringContaining("LEFT JOIN fantrax_entities fe"),
-        );
-        expect(result).toEqual([
-          {
-            id: "p-claim",
-            name: "Claim King",
-            position: "F",
-            teamId: "7",
-            transactionCount: 3,
-          },
-        ]);
-      });
-    });
-
-    describe("getDropTransactionHighlightRowsFromDb", () => {
-      test("returns grouped matched drop rows", async () => {
-        const rows = [
-          {
-            entity_id: "g-drop",
-            name: "Drop Goalie",
-            position: "G",
-            team_id: "5",
-            transaction_count: 4,
-          },
-        ];
-
-        mockExecute.mockResolvedValue({ rows });
-
-        const result = await getDropTransactionHighlightRowsFromDb();
-
-        expect(mockExecute).toHaveBeenCalledWith(
-          expect.stringContaining("cei.action_type = 'drop'"),
-        );
-        expect(mockExecute).toHaveBeenCalledWith(
-          expect.stringContaining("cei.fantrax_entity_id IS NOT NULL"),
-        );
-        expect(result).toEqual([
-          {
-            id: "g-drop",
-            name: "Drop Goalie",
-            position: "G",
-            teamId: "5",
-            transactionCount: 4,
-          },
-        ]);
-      });
+          expect(mockExecute).toHaveBeenCalledWith({
+            sql: expect.stringContaining("WHERE cei.action_type = ?"),
+            args: [action],
+          });
+          expect(result).toEqual([
+            {
+              id: "p009",
+              name: "Transaction Skater",
+              position: "F",
+              teamId: "7",
+              transactionCount: 3,
+            },
+          ]);
+        },
+      );
     });
 
     describe("getTradeTransactionHighlightRowsFromDb", () => {

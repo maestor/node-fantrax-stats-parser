@@ -26,8 +26,7 @@ import {
   getCareerIdentitiesWithoutStatsFromDb,
   getAllGoalieCareerRowsFromDb,
   getAllPlayerCareerRowsFromDb,
-  getClaimTransactionHighlightRowsFromDb,
-  getDropTransactionHighlightRowsFromDb,
+  getClaimDropTransactionHighlightRowsFromDb,
   getGoalieCareerRowsFromDb,
   getPlayerCareerRowsFromDb,
   getPlayoffSeasons,
@@ -225,20 +224,29 @@ const mapGoalieCareerSeasonRows = (
     })),
   );
 
+const groupCareerRows = <T>(
+  rows: readonly T[],
+  keyFor: (row: T) => string,
+): Map<string, T[]> => {
+  const grouped = new Map<string, T[]>();
+  for (const row of rows) {
+    const key = keyFor(row);
+    const list = grouped.get(key);
+    if (list) {
+      list.push(row);
+    } else {
+      grouped.set(key, [row]);
+    }
+  }
+  return grouped;
+};
+
 const buildCareerSummary = <
   T extends { season: number; teamId: string; games: number },
 >(
   rows: readonly T[],
 ) => {
-  const grouped = new Map<string, T[]>();
-  for (const row of rows) {
-    const list = grouped.get(row.teamId);
-    if (list) {
-      list.push(row);
-    } else {
-      grouped.set(row.teamId, [row]);
-    }
-  }
+  const grouped = groupCareerRows(rows, (row) => row.teamId);
 
   return {
     firstSeason: Math.min(...rows.map((row) => row.season)),
@@ -262,121 +270,92 @@ const filterRowsByScope = <T extends { reportType: CsvReport }>(
 ): T[] =>
   scope === "career" ? [...rows] : rows.filter((row) => row.reportType === scope);
 
-const buildPlayerTotalsForScope = (
-  rows: readonly CareerPlayerSeasonRow[],
-  scope: CareerScope,
-) => {
-  const scopedRows = filterRowsByScope(rows, scope);
-  const grouped = new Map<string, CareerPlayerSeasonRow[]>();
-
-  for (const row of scopedRows) {
-    const list = grouped.get(row.teamId);
-    if (list) {
-      list.push(row);
-    } else {
-      grouped.set(row.teamId, [row]);
-    }
-  }
-
-  return {
-    ...getCountSplitForRows(scopedRows),
-    teams: sortCareerTotalsTeams(
-      [...grouped.entries()].map(([teamId, teamRows]) => ({
-        teamId,
-        teamName: getTeamName(teamId),
-        seasonCount: getCountSplitForRows(teamRows).seasonCount,
-        games: teamRows.reduce((sum, row) => sum + row.games, 0),
-        goals: teamRows.reduce((sum, row) => sum + row.goals, 0),
-        assists: teamRows.reduce((sum, row) => sum + row.assists, 0),
-        points: teamRows.reduce((sum, row) => sum + row.points, 0),
-        plusMinus: teamRows.reduce((sum, row) => sum + row.plusMinus, 0),
-        penalties: teamRows.reduce((sum, row) => sum + row.penalties, 0),
-        shots: teamRows.reduce((sum, row) => sum + row.shots, 0),
-        ppp: teamRows.reduce((sum, row) => sum + row.ppp, 0),
-        shp: teamRows.reduce((sum, row) => sum + row.shp, 0),
-        hits: teamRows.reduce((sum, row) => sum + row.hits, 0),
-        blocks: teamRows.reduce((sum, row) => sum + row.blocks, 0),
-      })),
-    ),
-    games: scopedRows.reduce((sum, row) => sum + row.games, 0),
-    goals: scopedRows.reduce((sum, row) => sum + row.goals, 0),
-    assists: scopedRows.reduce((sum, row) => sum + row.assists, 0),
-    points: scopedRows.reduce((sum, row) => sum + row.points, 0),
-    plusMinus: scopedRows.reduce((sum, row) => sum + row.plusMinus, 0),
-    penalties: scopedRows.reduce((sum, row) => sum + row.penalties, 0),
-    shots: scopedRows.reduce((sum, row) => sum + row.shots, 0),
-    ppp: scopedRows.reduce((sum, row) => sum + row.ppp, 0),
-    shp: scopedRows.reduce((sum, row) => sum + row.shp, 0),
-    hits: scopedRows.reduce((sum, row) => sum + row.hits, 0),
-    blocks: scopedRows.reduce((sum, row) => sum + row.blocks, 0),
+const sumPlayerStats = (rows: readonly CareerPlayerSeasonRow[]) => {
+  const totals = {
+    games: 0,
+    goals: 0,
+    assists: 0,
+    points: 0,
+    plusMinus: 0,
+    penalties: 0,
+    shots: 0,
+    ppp: 0,
+    shp: 0,
+    hits: 0,
+    blocks: 0,
   };
+  for (const row of rows) {
+    totals.games += row.games;
+    totals.goals += row.goals;
+    totals.assists += row.assists;
+    totals.points += row.points;
+    totals.plusMinus += row.plusMinus;
+    totals.penalties += row.penalties;
+    totals.shots += row.shots;
+    totals.ppp += row.ppp;
+    totals.shp += row.shp;
+    totals.hits += row.hits;
+    totals.blocks += row.blocks;
+  }
+  return totals;
 };
 
-const buildGoalieTotalsForScope = (
-  rows: readonly CareerGoalieSeasonRow[],
-  scope: CareerScope,
-) => {
-  const scopedRows = filterRowsByScope(rows, scope);
-  const grouped = new Map<string, CareerGoalieSeasonRow[]>();
-
-  for (const row of scopedRows) {
-    const list = grouped.get(row.teamId);
-    if (list) {
-      list.push(row);
-    } else {
-      grouped.set(row.teamId, [row]);
-    }
-  }
-
-  return {
-    ...getCountSplitForRows(scopedRows),
-    teams: sortCareerTotalsTeams(
-      [...grouped.entries()].map(([teamId, teamRows]) => ({
-        teamId,
-        teamName: getTeamName(teamId),
-        seasonCount: getCountSplitForRows(teamRows).seasonCount,
-        games: teamRows.reduce((sum, row) => sum + row.games, 0),
-        wins: teamRows.reduce((sum, row) => sum + row.wins, 0),
-        saves: teamRows.reduce((sum, row) => sum + row.saves, 0),
-        shutouts: teamRows.reduce((sum, row) => sum + row.shutouts, 0),
-        goals: teamRows.reduce((sum, row) => sum + row.goals, 0),
-        assists: teamRows.reduce((sum, row) => sum + row.assists, 0),
-        points: teamRows.reduce((sum, row) => sum + row.points, 0),
-        penalties: teamRows.reduce((sum, row) => sum + row.penalties, 0),
-        ppp: teamRows.reduce((sum, row) => sum + row.ppp, 0),
-        shp: teamRows.reduce((sum, row) => sum + row.shp, 0),
-      })),
-    ),
-    games: scopedRows.reduce((sum, row) => sum + row.games, 0),
-    wins: scopedRows.reduce((sum, row) => sum + row.wins, 0),
-    saves: scopedRows.reduce((sum, row) => sum + row.saves, 0),
-    shutouts: scopedRows.reduce((sum, row) => sum + row.shutouts, 0),
-    goals: scopedRows.reduce((sum, row) => sum + row.goals, 0),
-    assists: scopedRows.reduce((sum, row) => sum + row.assists, 0),
-    points: scopedRows.reduce((sum, row) => sum + row.points, 0),
-    penalties: scopedRows.reduce((sum, row) => sum + row.penalties, 0),
-    ppp: scopedRows.reduce((sum, row) => sum + row.ppp, 0),
-    shp: scopedRows.reduce((sum, row) => sum + row.shp, 0),
+const sumGoalieStats = (rows: readonly CareerGoalieSeasonRow[]) => {
+  const totals = {
+    games: 0,
+    wins: 0,
+    saves: 0,
+    shutouts: 0,
+    goals: 0,
+    assists: 0,
+    points: 0,
+    penalties: 0,
+    ppp: 0,
+    shp: 0,
   };
+  for (const row of rows) {
+    totals.games += row.games;
+    totals.wins += row.wins;
+    totals.saves += row.saves;
+    totals.shutouts += row.shutouts;
+    totals.goals += row.goals;
+    totals.assists += row.assists;
+    totals.points += row.points;
+    totals.penalties += row.penalties;
+    totals.ppp += row.ppp;
+    totals.shp += row.shp;
+  }
+  return totals;
 };
 
-const groupCareerRowsById = <
-  T extends
-    | (PlayerCareerRow & { id: string })
-    | (GoalieCareerRow & { id: string }),
+const buildCareerTotalsForScope = <
+  T extends {
+    season: number;
+    teamId: string;
+    games: number;
+    reportType: CsvReport;
+  },
+  Stats extends object,
 >(
   rows: readonly T[],
-): Map<string, T[]> => {
-  const grouped = new Map<string, T[]>();
-  for (const row of rows) {
-    const list = grouped.get(row.id);
-    if (list) {
-      list.push(row);
-    } else {
-      grouped.set(row.id, [row]);
-    }
-  }
-  return grouped;
+  scope: CareerScope,
+  sumStats: (rows: readonly T[]) => Stats,
+) => {
+  const scopedRows = filterRowsByScope(rows, scope);
+  const grouped = groupCareerRows(scopedRows, (row) => row.teamId);
+
+  return {
+    ...getCountSplitForRows(scopedRows),
+    teams: sortCareerTotalsTeams(
+      [...grouped.entries()].map(([teamId, teamRows]) => ({
+        teamId,
+        teamName: getTeamName(teamId),
+        seasonCount: getCountSplitForRows(teamRows).seasonCount,
+        ...sumStats(teamRows),
+      })),
+    ),
+    ...sumStats(scopedRows),
+  };
 };
 
 const countDistinctSeasons = <T extends { season: number }>(
@@ -485,22 +464,6 @@ const mapGoalieCareerHighlightRows = (
     games: row.games,
   }));
 
-const groupCareerHighlightRows = (
-  rows: readonly CareerHighlightRow[],
-): Map<string, CareerHighlightRow[]> => {
-  const grouped = new Map<string, CareerHighlightRow[]>();
-  for (const row of rows) {
-    const key = `${row.source}:${row.id}`;
-    const list = grouped.get(key);
-    if (list) {
-      list.push(row);
-    } else {
-      grouped.set(key, [row]);
-    }
-  }
-  return grouped;
-};
-
 const mapCareerTransactionHighlightRows = (
   rows: readonly CareerTransactionHighlightDbRow[],
 ): CareerTransactionHighlightRow[] =>
@@ -523,36 +486,6 @@ const mapCareerReunionHighlightRows = (
     date: row.date,
     type: row.type,
   }));
-
-const groupCareerTransactionHighlightRows = (
-  rows: readonly CareerTransactionHighlightRow[],
-): Map<string, CareerTransactionHighlightRow[]> => {
-  const grouped = new Map<string, CareerTransactionHighlightRow[]>();
-  for (const row of rows) {
-    const list = grouped.get(row.id);
-    if (list) {
-      list.push(row);
-    } else {
-      grouped.set(row.id, [row]);
-    }
-  }
-  return grouped;
-};
-
-const groupCareerReunionHighlightRows = (
-  rows: readonly CareerReunionHighlightRow[],
-): Map<string, CareerReunionHighlightRow[]> => {
-  const grouped = new Map<string, CareerReunionHighlightRow[]>();
-  for (const row of rows) {
-    const list = grouped.get(row.id);
-    if (list) {
-      list.push(row);
-    } else {
-      grouped.set(row.id, [row]);
-    }
-  }
-  return grouped;
-};
 
 const sortCareerHighlightTeams = (
   teams: readonly TeamFirstSeason[],
@@ -991,19 +924,6 @@ const sortCareerTransactionHighlightItems = (
         compareCareerHighlightIdentity(left, right),
     );
 
-const CAREER_TRANSACTION_HIGHLIGHT_LOADERS = {
-  claim: getClaimTransactionHighlightRowsFromDb,
-  drop: getDropTransactionHighlightRowsFromDb,
-  trade: getTradeTransactionHighlightRowsFromDb,
-} as const;
-
-const getCareerTransactionHighlightRows = async (
-  transactionType: keyof typeof CAREER_TRANSACTION_HIGHLIGHT_LOADERS,
-): Promise<CareerTransactionHighlightRow[]> =>
-  mapCareerTransactionHighlightRows(
-    await CAREER_TRANSACTION_HIGHLIGHT_LOADERS[transactionType](),
-  );
-
 const getCareerReunionHighlightRows = async (): Promise<
   CareerReunionHighlightRow[]
 > => mapCareerReunionHighlightRows(await getReunionTransactionHighlightRowsFromDb());
@@ -1028,9 +948,9 @@ export const getPlayerCareerData = async (
     position: requirePlayerPosition(rows.find((row) => row.position)?.position),
     summary: buildCareerSummary(seasons),
     totals: {
-      career: buildPlayerTotalsForScope(seasons, "career"),
-      regular: buildPlayerTotalsForScope(seasons, "regular"),
-      playoffs: buildPlayerTotalsForScope(seasons, "playoffs"),
+      career: buildCareerTotalsForScope(seasons, "career", sumPlayerStats),
+      regular: buildCareerTotalsForScope(seasons, "regular", sumPlayerStats),
+      playoffs: buildCareerTotalsForScope(seasons, "playoffs", sumPlayerStats),
     },
     seasons,
   };
@@ -1055,9 +975,9 @@ export const getGoalieCareerData = async (
     name: rows[0].name,
     summary: buildCareerSummary(seasons),
     totals: {
-      career: buildGoalieTotalsForScope(seasons, "career"),
-      regular: buildGoalieTotalsForScope(seasons, "regular"),
-      playoffs: buildGoalieTotalsForScope(seasons, "playoffs"),
+      career: buildCareerTotalsForScope(seasons, "career", sumGoalieStats),
+      regular: buildCareerTotalsForScope(seasons, "regular", sumGoalieStats),
+      playoffs: buildCareerTotalsForScope(seasons, "playoffs", sumGoalieStats),
     },
     seasons,
   };
@@ -1083,9 +1003,7 @@ export const getCareerPlayersData = async (): Promise<
     getAllPlayerCareerRowsFromDb(),
     getCareerIdentitiesWithoutStatsFromDb("player"),
   ]);
-  const grouped = groupCareerRowsById(
-    rows.map((row) => ({ ...row, id: row.player_id })),
-  );
+  const grouped = groupCareerRows(rows, (row) => row.player_id);
   return sortCareerListItems([
     ...[...grouped.values()].map((playerRows) =>
       buildPlayerCareerListItem(playerRows),
@@ -1104,9 +1022,7 @@ export const getCareerGoaliesData = async (): Promise<
     getAllGoalieCareerRowsFromDb(),
     getCareerIdentitiesWithoutStatsFromDb("goalie"),
   ]);
-  const grouped = groupCareerRowsById(
-    rows.map((row) => ({ ...row, id: row.goalie_id })),
-  );
+  const grouped = groupCareerRows(rows, (row) => row.goalie_id);
   return sortCareerListItems([
     ...[...grouped.values()].map((goalieRows) =>
       buildGoalieCareerListItem(goalieRows),
@@ -1133,8 +1049,15 @@ export const getCareerHighlightsData = async (
   const config = CAREER_HIGHLIGHT_CONFIG[type];
 
   if (config.kind === "transaction-count") {
-    const rows = await getCareerTransactionHighlightRows(config.transactionType);
-    const grouped = groupCareerTransactionHighlightRows(rows);
+    const { transactionType } = config;
+    const rows =
+      transactionType === "trade"
+        ? await getTradeTransactionHighlightRowsFromDb()
+        : await getClaimDropTransactionHighlightRowsFromDb(transactionType);
+    const grouped = groupCareerRows(
+      mapCareerTransactionHighlightRows(rows),
+      (row) => row.id,
+    );
 
     return sortCareerTransactionHighlightItems(
       [...grouped.values()]
@@ -1149,7 +1072,7 @@ export const getCareerHighlightsData = async (
 
   if (config.kind === "reunion-count") {
     const rows = await getCareerReunionHighlightRows();
-    const grouped = groupCareerReunionHighlightRows(rows);
+    const grouped = groupCareerRows(rows, (row) => row.id);
 
     return sortCareerReunionHighlightItems(
       [...grouped.values()].flatMap((groupRows) =>
@@ -1162,10 +1085,13 @@ export const getCareerHighlightsData = async (
     getAllPlayerCareerRowsFromDb(),
     getAllGoalieCareerRowsFromDb(),
   ]);
-  const grouped = groupCareerHighlightRows([
-    ...mapPlayerCareerHighlightRows(playerRows),
-    ...mapGoalieCareerHighlightRows(goalieRows),
-  ]);
+  const grouped = groupCareerRows(
+    [
+      ...mapPlayerCareerHighlightRows(playerRows),
+      ...mapGoalieCareerHighlightRows(goalieRows),
+    ],
+    (row) => `${row.source}:${row.id}`,
+  );
 
   if (config.kind === "team-count") {
     return sortCareerTeamCountHighlightItems(
