@@ -21,7 +21,8 @@ import {
 } from "@aws-sdk/client-s3";
 import fs from "fs";
 import path from "path";
-import { Readable } from "stream";
+import type { Readable } from "node:stream";
+import { buffer as consumeBuffer } from "node:stream/consumers";
 import { getSnapshotPrefix } from "../src/infra/snapshots/store.js";
 
 interface DownloadOptions {
@@ -63,15 +64,6 @@ const getR2Config = () => {
   }
 
   return { endpoint, accessKeyId, secretAccessKey, bucketName };
-};
-
-const streamToBuffer = async (stream: Readable): Promise<Buffer> => {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    stream.on("data", (chunk) => chunks.push(chunk));
-    stream.on("error", reject);
-    stream.on("end", () => resolve(Buffer.concat(chunks)));
-  });
 };
 
 const downloadFiles = async (options: DownloadOptions) => {
@@ -163,7 +155,7 @@ const downloadFiles = async (options: DownloadOptions) => {
         continue;
       }
 
-      const buffer = await streamToBuffer(response.Body as Readable);
+      const buffer = await consumeBuffer(response.Body as Readable);
 
       // Ensure directory exists
       fs.mkdirSync(localDir, { recursive: true });

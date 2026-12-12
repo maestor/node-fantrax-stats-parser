@@ -6,14 +6,19 @@ dotenv.config();
 
 import fs from "fs";
 import path from "path";
-import crypto from "crypto";
 import {
-  S3Client,
+  type S3Client,
   PutObjectCommand,
-  HeadObjectCommand,
   GetObjectCommand,
 } from "@aws-sdk/client-s3";
 import { CURRENT_SEASON, TEAMS } from "../src/config/index.js";
+import {
+  type CsvReportType,
+  parseReportTypeArg,
+  parseSeasonArg,
+  parseTeamIdArgs,
+} from "./csv-filters.js";
+import { connectCsvBackup, uploadCsvIfNeeded } from "./r2-csv.js";
 
 interface UploadStats {
   uploaded: number;
@@ -26,124 +31,6 @@ interface ManifestEntry {
   regular: number[];
   playoffs: number[];
 }
-type ReportType = "regular" | "playoffs";
-
-const parseSeasonArg = (args: string[]): number | null => {
-  const seasonArg = args.find((arg) => arg.startsWith("--season="));
-  if (!seasonArg) return null;
-  const value = Number(seasonArg.split("=")[1]);
-  if (!Number.isFinite(value)) {
-    throw new Error(`Invalid --season value: ${seasonArg.split("=")[1]}`);
-  }
-  return value;
-};
-
-const parseReportTypeArg = (args: string[]): ReportType | null => {
-  const reportTypeArg = args.find((arg) => arg.startsWith("--report-type="));
-  if (!reportTypeArg) return null;
-  const value = reportTypeArg.split("=")[1];
-  if (value !== "regular" && value !== "playoffs") {
-    throw new Error(`Invalid --report-type value: ${value}`);
-  }
-  return value;
-};
-
-const parseTeamIdArgs = (args: string[]): string[] | null => {
-  const rawTeamIds = args
-    .filter((arg) => arg.startsWith("--team-id="))
-    .flatMap((arg) => arg.slice("--team-id=".length).split(","))
-    .map((value) => value.trim())
-    .filter(Boolean);
-
-  if (rawTeamIds.length === 0) {
-    return null;
-  }
-
-  const uniqueTeamIds = new Set(rawTeamIds);
-  const validTeamIds = new Set(TEAMS.map((team) => team.id));
-  const invalidTeamId = [...uniqueTeamIds].find((teamId) => !validTeamIds.has(teamId));
-
-  if (invalidTeamId) {
-    throw new Error(
-      `Invalid --team-id value: ${invalidTeamId}. Valid values: ${TEAMS.map((team) => team.id).join(", ")}.`,
-    );
-  }
-
-  return TEAMS.map((team) => team.id).filter((teamId) =>
-    uniqueTeamIds.has(teamId),
-  );
-};
-
-const getEnvOrThrow = (key: string): string => {
-  const value = process.env[key];
-  if (!value) {
-    throw new Error(`Missing environment variable: ${key}`);
-  }
-  return value;
-};
-
-const createR2Client = (): S3Client => {
-  return new S3Client({
-    region: "auto",
-    endpoint: getEnvOrThrow("R2_ENDPOINT"),
-    credentials: {
-      accessKeyId: getEnvOrThrow("R2_ACCESS_KEY_ID"),
-      secretAccessKey: getEnvOrThrow("R2_SECRET_ACCESS_KEY"),
-    },
-  });
-};
-
-const calculateMD5 = (content: Buffer): string => {
-  return crypto.createHash("md5").update(content).digest("hex");
-};
-
-const fileExistsInR2 = async (
-  client: S3Client,
-  bucket: string,
-  key: string
-): Promise<boolean> => {
-  try {
-    await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-const uploadFile = async (
-  client: S3Client,
-  bucket: string,
-  localPath: string,
-  r2Key: string,
-  forceUpload: boolean
-): Promise<boolean> => {
-  const content = fs.readFileSync(localPath);
-
-  if (!forceUpload) {
-    const exists = await fileExistsInR2(client, bucket, r2Key);
-    if (exists) {
-      console.log(`  ⏭️  Skipped (exists): ${r2Key}`);
-      return false;
-    }
-  }
-
-  await client.send(
-    new PutObjectCommand({
-      Bucket: bucket,
-      Key: r2Key,
-      Body: content,
-      ContentType: "text/csv",
-      Metadata: {
-        "upload-date": new Date().toISOString(),
-        "md5-hash": calculateMD5(content),
-      },
-    })
-  );
-
-  console.log(`  ✅ Uploaded: ${r2Key}`);
-  return true;
-};
-
 const fetchExistingManifest = async (
   client: S3Client,
   bucket: string
@@ -187,7 +74,7 @@ const mergeManifests = (
 const buildManifest = (
   csvDir: string,
   onlySeasonStartYear?: number,
-  onlyReportType?: ReportType | null,
+  onlyReportType?: CsvReportType | null,
   onlyTeamIds?: readonly string[] | null,
 ): Record<string, ManifestEntry> => {
   const manifest: Record<string, ManifestEntry> = {};
@@ -247,8 +134,7 @@ const main = async () => {
   const dryRun = args.includes("--dry-run");
 
   const csvDir = path.resolve(process.cwd(), "csv");
-  const bucketName = getEnvOrThrow("R2_BUCKET_NAME");
-  const client = createR2Client();
+  const { client, bucketName } = connectCsvBackup();
 
   console.log("🚀 Starting R2 upload...");
   console.log(
@@ -323,7 +209,7 @@ const main = async () => {
           console.log(`  🔍 Would upload: ${r2Key}`);
           stats.uploaded++;
         } else {
-          const uploaded = await uploadFile(
+          const uploaded = await uploadCsvIfNeeded(
             client,
             bucketName,
             localPath,
@@ -331,8 +217,10 @@ const main = async () => {
             forceAll || season === CURRENT_SEASON
           );
           if (uploaded) {
+            console.log(`  ✅ Uploaded: ${r2Key}`);
             stats.uploaded++;
           } else {
+            console.log(`  ⏭️  Skipped (exists): ${r2Key}`);
             stats.skipped++;
           }
         }

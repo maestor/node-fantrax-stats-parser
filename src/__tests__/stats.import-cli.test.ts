@@ -74,8 +74,10 @@ describe("stats import command highlight refresh", () => {
             "--import",
             path.resolve("node_modules/tsx/dist/loader.mjs"),
             path.resolve("scripts/import-stats-to-db.ts"),
+            "--current-only",
             `--season=${season}`,
             `--report-type=${report}`,
+            "--team-id=7, 2",
             "--team-id=7",
             ...(dryRun ? ["--dry-run"] : []),
           ],
@@ -90,6 +92,8 @@ describe("stats import command highlight refresh", () => {
             timeout: 20_000,
           },
         );
+        expect(result.stdout).toContain("Teams: 2, 7");
+        expect(result.stdout).toContain("Files processed: 1");
         if (!dryRun) {
           expect(result.stdout + result.stderr).toContain(
             "(1 players, 0 goalies, 1 Fantrax entities)",
