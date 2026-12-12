@@ -15,6 +15,8 @@ Use `intelligence-testing` for real usage stories and the highest-signal failing
 | `npm run test:automation` | Daily orchestration/checkpoints, strict scrape recovery, seasonal DB imports and pipeline failures |
 | `npm run verify` | Lint, types, Knip, build, coverage after acceptance |
 
+The [CI workflow](../.github/workflows/ci.yml) runs only for pull requests targeting `main`.
+
 [jest.config.cjs](../jest.config.cjs) owns the 100% statement/branch/function/line gates and exact exclusions. Do not lower thresholds or add coverage exclusions without discussion. Coverage includes runtime/domain modules; operational `src/playwright/**`, test infrastructure, entrypoint wrappers, and the thin DB client are excluded according to that config.
 
 Jest uses SWC to transpile TypeScript to CommonJS with source maps. `NODE_OPTIONS=--experimental-vm-modules` lets Jest load ESM dependencies such as rou3. Run `npm run typecheck` to check types in source, scripts, and tests. Tests live under `src/__tests__/`.
