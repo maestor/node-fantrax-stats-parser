@@ -293,7 +293,7 @@ export const registerPlayerRouteIntegrationTests = (): void => {
       }
     });
 
-    test("merges regular and playoff player stats across all seasons in combined both route", async () => {
+    test("merges regular and playoff player stats and retains regular-only seasons in combined both", async () => {
       const db = await createIntegrationDb();
 
       try {
@@ -318,7 +318,7 @@ export const registerPlayerRouteIntegrationTests = (): void => {
             reportType: "playoffs",
             playerId: "p-both",
             name: "Merged Skater",
-            position: "F",
+            position: "D",
             games: 2,
             goals: 1,
             assists: 1,
@@ -340,20 +340,6 @@ export const registerPlayerRouteIntegrationTests = (): void => {
             plusMinus: 3,
             shots: 20,
           },
-          {
-            teamId: "1",
-            season: 2024,
-            reportType: "playoffs",
-            playerId: "p-both",
-            name: "Merged Skater",
-            position: "F",
-            games: 3,
-            goals: 2,
-            assists: 1,
-            points: 3,
-            plusMinus: 1,
-            shots: 5,
-          },
         ]);
 
         const req = createRequest({
@@ -373,10 +359,12 @@ export const registerPlayerRouteIntegrationTests = (): void => {
           expect.objectContaining({
             id: "p-both",
             name: "Merged Skater",
-            games: 23,
-            goals: 11,
-            assists: 12,
-            points: 23,
+            position: "F",
+            scoreByPosition: expect.any(Number),
+            games: 20,
+            goals: 9,
+            assists: 11,
+            points: 20,
           }),
         );
         expect(body[0].seasons).toEqual(
@@ -388,8 +376,8 @@ export const registerPlayerRouteIntegrationTests = (): void => {
             }),
             expect.objectContaining({
               season: 2024,
-              games: 13,
-              points: 14,
+              games: 10,
+              points: 11,
             }),
           ]),
         );
@@ -491,7 +479,7 @@ export const registerPlayerRouteIntegrationTests = (): void => {
       }
     });
 
-    test("serves player combined snapshots from local snapshot storage", async () => {
+    test("serves player combined snapshots only for the default window", async () => {
       const db = await createIntegrationDb();
 
       try {
@@ -518,14 +506,14 @@ export const registerPlayerRouteIntegrationTests = (): void => {
         ];
         await writeSnapshot(
           db.snapshotDir,
-          "players/combined/regular/team-1",
+          "players/combined/both/team-1",
           snapshotPayload,
         );
 
         const req = createRequest({
           method: "GET",
-          url: "/players/combined/regular",
-          params: { reportType: "regular" },
+          url: "/players/combined/both?teamId=unknown",
+          params: { reportType: "both" },
         });
         const res = createResponse();
 
@@ -534,6 +522,23 @@ export const registerPlayerRouteIntegrationTests = (): void => {
         expect(res.statusCode).toBe(HTTP_STATUS.OK);
         expect(res.getHeader("x-stats-data-source")).toBe("snapshot");
         expect(getJsonBody(res)).toEqual(snapshotPayload);
+        expectArraySchema("CombinedPlayer", getJsonBody(res));
+
+        const customWindowReq = createRequest({
+          method: "GET",
+          url: "/players/combined/both?startFrom=2024",
+          params: { reportType: "both" },
+        });
+        const customWindowRes = createResponse();
+
+        await getPlayersCombined(
+          asRouteReq<CombinedRouteReq>(customWindowReq),
+          customWindowRes,
+        );
+
+        expect(customWindowRes.statusCode).toBe(HTTP_STATUS.OK);
+        expect(customWindowRes.getHeader("x-stats-data-source")).toBe("db");
+        expect(getJsonBody(customWindowRes)).toEqual([]);
       } finally {
         await db.cleanup();
       }
