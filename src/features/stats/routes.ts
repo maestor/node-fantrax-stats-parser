@@ -5,10 +5,7 @@ import {
   getPlayersStatsCombined,
   getPlayersStatsSeason,
 } from "./service.js";
-import {
-  getTeamStartSeason,
-  resolveTeamId,
-} from "../../shared/teams.js";
+import { getTeamStartSeason, resolveTeamId } from "../../shared/teams.js";
 import {
   parseSeasonParam,
   reportTypeAvailable,
@@ -24,106 +21,82 @@ import {
 } from "../../shared/route-utils.js";
 import type { Report } from "../../shared/types/index.js";
 
-export const getPlayersSeason: RouteHandler = async (req, res) => {
-  const teamId = resolveTeamId(getQueryParam(req, "teamId"));
-  const season = parseSeasonParam(req.params.season);
-  if (!reportTypeAvailable(req.params.reportType as Report)) {
-    sendNoStore(
-      res,
-      HTTP_STATUS.BAD_REQUEST,
-      ERROR_MESSAGES.INVALID_REPORT_TYPE,
+const seasonRoute =
+  (
+    loadStats: (
+      report: Report,
+      season: number | undefined,
+      teamId: string,
+    ) => Promise<unknown>,
+  ): RouteHandler =>
+  async (req, res) => {
+    const teamId = resolveTeamId(getQueryParam(req, "teamId"));
+    const season = parseSeasonParam(req.params.season);
+    if (!reportTypeAvailable(req.params.reportType as Report)) {
+      sendNoStore(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        ERROR_MESSAGES.INVALID_REPORT_TYPE,
+      );
+      return;
+    }
+    const report = req.params.reportType as Report;
+
+    if (!(await seasonAvailable(season, teamId, report))) {
+      sendNoStore(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        ERROR_MESSAGES.SEASON_NOT_AVAILABLE,
+      );
+      return;
+    }
+
+    await withErrorHandlingCached(req, res, async () => ({
+      data: await loadStats(report, season, teamId),
+      dataSource: "db",
+    }));
+  };
+
+const combinedRoute =
+  (
+    kind: "players" | "goalies",
+    loadStats: (
+      report: Report,
+      teamId: string,
+      startFrom?: number,
+    ) => Promise<unknown>,
+  ): RouteHandler =>
+  async (req, res) => {
+    const teamId = resolveTeamId(getQueryParam(req, "teamId"));
+    const startFrom = parseSeasonParam(getQueryParam(req, "startFrom"));
+    if (!reportTypeAvailable(req.params.reportType as Report)) {
+      sendNoStore(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        ERROR_MESSAGES.INVALID_REPORT_TYPE,
+      );
+      return;
+    }
+    const report = req.params.reportType as Report;
+    const defaultStartFrom = getTeamStartSeason(teamId);
+
+    await withErrorHandlingCached(req, res, () =>
+      loadSnapshotOrFallback(
+        startFrom === undefined || startFrom === defaultStartFrom
+          ? getCombinedSnapshotKey(kind, report, teamId)
+          : undefined,
+        () => loadStats(report, teamId, startFrom),
+      ),
     );
-    return;
-  }
-  const report = req.params.reportType as Report;
+  };
 
-  if (!(await seasonAvailable(season, teamId, report))) {
-    sendNoStore(
-      res,
-      HTTP_STATUS.BAD_REQUEST,
-      ERROR_MESSAGES.SEASON_NOT_AVAILABLE,
-    );
-    return;
-  }
-
-  await withErrorHandlingCached(req, res, async () => ({
-    data: await getPlayersStatsSeason(report, season, teamId),
-    dataSource: "db",
-  }));
-};
-
-export const getPlayersCombined: RouteHandler = async (req, res) => {
-  const teamId = resolveTeamId(getQueryParam(req, "teamId"));
-  const startFrom = parseSeasonParam(getQueryParam(req, "startFrom"));
-  if (!reportTypeAvailable(req.params.reportType as Report)) {
-    sendNoStore(
-      res,
-      HTTP_STATUS.BAD_REQUEST,
-      ERROR_MESSAGES.INVALID_REPORT_TYPE,
-    );
-    return;
-  }
-  const report = req.params.reportType as Report;
-  const defaultStartFrom = getTeamStartSeason(teamId);
-
-  await withErrorHandlingCached(req, res, () =>
-    loadSnapshotOrFallback(
-      startFrom === undefined || startFrom === defaultStartFrom
-        ? getCombinedSnapshotKey("players", report, teamId)
-        : undefined,
-      () => getPlayersStatsCombined(report, teamId, startFrom),
-    ),
-  );
-};
-
-export const getGoaliesSeason: RouteHandler = async (req, res) => {
-  const teamId = resolveTeamId(getQueryParam(req, "teamId"));
-  const season = parseSeasonParam(req.params.season);
-  if (!reportTypeAvailable(req.params.reportType as Report)) {
-    sendNoStore(
-      res,
-      HTTP_STATUS.BAD_REQUEST,
-      ERROR_MESSAGES.INVALID_REPORT_TYPE,
-    );
-    return;
-  }
-  const report = req.params.reportType as Report;
-
-  if (!(await seasonAvailable(season, teamId, report))) {
-    sendNoStore(
-      res,
-      HTTP_STATUS.BAD_REQUEST,
-      ERROR_MESSAGES.SEASON_NOT_AVAILABLE,
-    );
-    return;
-  }
-
-  await withErrorHandlingCached(req, res, async () => ({
-    data: await getGoaliesStatsSeason(report, season, teamId),
-    dataSource: "db",
-  }));
-};
-
-export const getGoaliesCombined: RouteHandler = async (req, res) => {
-  const teamId = resolveTeamId(getQueryParam(req, "teamId"));
-  const startFrom = parseSeasonParam(getQueryParam(req, "startFrom"));
-  if (!reportTypeAvailable(req.params.reportType as Report)) {
-    sendNoStore(
-      res,
-      HTTP_STATUS.BAD_REQUEST,
-      ERROR_MESSAGES.INVALID_REPORT_TYPE,
-    );
-    return;
-  }
-  const report = req.params.reportType as Report;
-  const defaultStartFrom = getTeamStartSeason(teamId);
-
-  await withErrorHandlingCached(req, res, () =>
-    loadSnapshotOrFallback(
-      startFrom === undefined || startFrom === defaultStartFrom
-        ? getCombinedSnapshotKey("goalies", report, teamId)
-        : undefined,
-      () => getGoaliesStatsCombined(report, teamId, startFrom),
-    ),
-  );
-};
+export const getPlayersSeason = seasonRoute(getPlayersStatsSeason);
+export const getGoaliesSeason = seasonRoute(getGoaliesStatsSeason);
+export const getPlayersCombined = combinedRoute(
+  "players",
+  getPlayersStatsCombined,
+);
+export const getGoaliesCombined = combinedRoute(
+  "goalies",
+  getGoaliesStatsCombined,
+);

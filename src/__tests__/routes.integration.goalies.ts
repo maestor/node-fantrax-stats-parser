@@ -314,7 +314,7 @@ export const registerGoalieRouteIntegrationTests = (): void => {
       }
     });
 
-    test("serves goalie combined snapshots from local snapshot storage", async () => {
+    test("serves goalie combined snapshots only for the default window", async () => {
       const db = await createIntegrationDb();
 
       try {
@@ -339,14 +339,14 @@ export const registerGoalieRouteIntegrationTests = (): void => {
         ];
         await writeSnapshot(
           db.snapshotDir,
-          "goalies/combined/regular/team-1",
+          "goalies/combined/both/team-1",
           snapshotPayload,
         );
 
         const req = createRequest({
           method: "GET",
-          url: "/goalies/combined/regular",
-          params: { reportType: "regular" },
+          url: "/goalies/combined/both",
+          params: { reportType: "both" },
         });
         const res = createResponse();
 
@@ -355,6 +355,23 @@ export const registerGoalieRouteIntegrationTests = (): void => {
         expect(res.statusCode).toBe(HTTP_STATUS.OK);
         expect(res.getHeader("x-stats-data-source")).toBe("snapshot");
         expect(getJsonBody(res)).toEqual(snapshotPayload);
+        expectArraySchema("CombinedGoalie", getJsonBody(res));
+
+        const customWindowReq = createRequest({
+          method: "GET",
+          url: "/goalies/combined/both?startFrom=2024",
+          params: { reportType: "both" },
+        });
+        const customWindowRes = createResponse();
+
+        await getGoaliesCombined(
+          asRouteReq<CombinedRouteReq>(customWindowReq),
+          customWindowRes,
+        );
+
+        expect(customWindowRes.statusCode).toBe(HTTP_STATUS.OK);
+        expect(customWindowRes.getHeader("x-stats-data-source")).toBe("db");
+        expect(getJsonBody(customWindowRes)).toEqual([]);
       } finally {
         await db.cleanup();
       }
@@ -493,7 +510,7 @@ export const registerGoalieRouteIntegrationTests = (): void => {
       }
     });
 
-    test("merges regular and playoff goalie stats across all seasons in combined both route", async () => {
+    test("merges regular and playoff goalie stats and retains regular-only seasons in combined both", async () => {
       const db = await createIntegrationDb();
 
       try {
@@ -543,21 +560,6 @@ export const registerGoalieRouteIntegrationTests = (): void => {
             gaa: 2.15,
             savePercent: 0.918,
           },
-          {
-            teamId: "1",
-            season: 2024,
-            reportType: "playoffs",
-            goalieId: "g-both",
-            name: "Merged Window Goalie",
-            games: 3,
-            wins: 2,
-            saves: 90,
-            shutouts: 1,
-            assists: 0,
-            points: 0,
-            gaa: 1.95,
-            savePercent: 0.931,
-          },
         ]);
 
         const req = createRequest({
@@ -569,7 +571,7 @@ export const registerGoalieRouteIntegrationTests = (): void => {
 
         await getGoaliesCombined(asRouteReq<CombinedRouteReq>(req), res);
 
-        const body = getJsonBody<Array<Record<string, unknown>>>(res);
+        const body = getJsonBody<Array<{ seasons: Array<Record<string, unknown>> }>>(res);
         expect(res.statusCode).toBe(HTTP_STATUS.OK);
         expect(res.getHeader("x-stats-data-source")).toBe("db");
         expect(body).toHaveLength(1);
@@ -577,10 +579,10 @@ export const registerGoalieRouteIntegrationTests = (): void => {
           expect.objectContaining({
             id: "g-both",
             name: "Merged Window Goalie",
-            games: 26,
-            wins: 16,
-            saves: 740,
-            shutouts: 4,
+            games: 23,
+            wins: 14,
+            saves: 650,
+            shutouts: 3,
             assists: 2,
             points: 2,
           }),
@@ -596,11 +598,15 @@ export const registerGoalieRouteIntegrationTests = (): void => {
             }),
             expect.objectContaining({
               season: 2024,
-              games: 15,
-              wins: 10,
+              games: 12,
+              wins: 8,
             }),
           ]),
         );
+        for (const season of body[0].seasons) {
+          expect(season).not.toHaveProperty("gaa");
+          expect(season).not.toHaveProperty("savePercent");
+        }
         expectArraySchema("CombinedGoalie", body);
       } finally {
         await db.cleanup();

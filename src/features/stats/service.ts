@@ -12,13 +12,14 @@ import { DEFAULT_TEAM_ID } from "../../config/index.js";
 import { getPlayersFromDb, getGoaliesFromDb } from "../../db/queries.js";
 import { availableSeasons } from "../../shared/seasons.js";
 import type {
+  Goalie,
   GoalieWithSeason,
+  Player,
   PlayerWithSeason,
 } from "./types.js";
 import type { CsvReport, Report } from "../../shared/types/index.js";
 
-// Parser wants seasons as an array even in one-season cases
-const getSeasonParam = async (
+const getRequestedSeasons = async (
   teamId: string,
   report: Report,
   season?: number,
@@ -29,53 +30,36 @@ const getSeasonParam = async (
   return [Math.max(...seasons)];
 };
 
-const getPlayersForSeasons = async (
+const getCombinedSeasons = async (
   teamId: string,
-  report: CsvReport,
-  seasons: number[],
-): Promise<PlayerWithSeason[]> => {
-  if (!seasons.length) return [];
-  const results = await Promise.all(
-    seasons.map((season) => getPlayersFromDb(teamId, season, report)),
-  );
-  return results.flat();
+  report: Report,
+  startFrom?: number,
+): Promise<number[]> => {
+  const seasons = await availableSeasons(teamId, report);
+  return startFrom === undefined
+    ? seasons
+    : seasons.filter((season) => season >= startFrom);
 };
 
-const getGoaliesForSeasons = async (
+const loadRows = async <Row>(
+  query: (teamId: string, season: number, report: CsvReport) => Promise<Row[]>,
   teamId: string,
-  report: CsvReport,
-  seasons: number[],
-): Promise<GoalieWithSeason[]> => {
-  if (!seasons.length) return [];
-  const results = await Promise.all(
-    seasons.map((season) => getGoaliesFromDb(teamId, season, report)),
+  report: Report,
+  seasons: readonly number[],
+): Promise<Row[]> => {
+  const reports: CsvReport[] =
+    report === "both" ? ["regular", "playoffs"] : [report];
+  const rows = await Promise.all(
+    reports.flatMap((csvReport) =>
+      seasons.map((season) => query(teamId, season, csvReport)),
+    ),
   );
-  return results.flat();
+  return rows.flat();
 };
 
-const getPlayersForReports = async (
-  teamId: string,
-  reports: ReadonlyArray<CsvReport>,
-  seasons: number[],
-): Promise<PlayerWithSeason[]> => {
-  const all = await Promise.all(
-    reports.map((report) => getPlayersForSeasons(teamId, report, seasons)),
-  );
-  return all.flat();
-};
-
-const getGoaliesForReports = async (
-  teamId: string,
-  reports: ReadonlyArray<CsvReport>,
-  seasons: number[],
-): Promise<GoalieWithSeason[]> => {
-  const all = await Promise.all(
-    reports.map((report) => getGoaliesForSeasons(teamId, report, seasons)),
-  );
-  return all.flat();
-};
-
-const mergePlayersSameSeason = (players: PlayerWithSeason[]): PlayerWithSeason[] => {
+const mergePlayersSameSeason = (
+  players: PlayerWithSeason[],
+): PlayerWithSeason[] => {
   const merged = new Map<string, PlayerWithSeason>();
 
   for (const player of players) {
@@ -108,7 +92,9 @@ const mergePlayersSameSeason = (players: PlayerWithSeason[]): PlayerWithSeason[]
   return [...merged.values()];
 };
 
-const mergeGoaliesSameSeason = (goalies: GoalieWithSeason[]): GoalieWithSeason[] => {
+const mergeGoaliesSameSeason = (
+  goalies: GoalieWithSeason[],
+): GoalieWithSeason[] => {
   const merged = new Map<string, GoalieWithSeason>();
 
   for (const goalie of goalies) {
@@ -142,28 +128,40 @@ const mergeGoaliesSameSeason = (goalies: GoalieWithSeason[]): GoalieWithSeason[]
   return [...merged.values()];
 };
 
+const loadPlayers = async (
+  teamId: string,
+  report: Report,
+  seasons: readonly number[],
+): Promise<PlayerWithSeason[]> => {
+  const players = await loadRows(getPlayersFromDb, teamId, report, seasons);
+  return report === "both" ? mergePlayersSameSeason(players) : players;
+};
+
+const loadGoalies = async (
+  teamId: string,
+  report: Report,
+  seasons: readonly number[],
+): Promise<GoalieWithSeason[]> => {
+  const goalies = await loadRows(getGoaliesFromDb, teamId, report, seasons);
+  return report === "both" ? mergeGoaliesSameSeason(goalies) : goalies;
+};
+
+const scoreAndSortPlayers = (players: Player[]) => {
+  const scored = applyPlayerScores(players);
+  applyPlayerScoresByPosition(scored);
+  return sortItemsByStatField(scored, "players");
+};
+
+const scoreAndSortGoalies = (goalies: Goalie[]) =>
+  sortItemsByStatField(applyGoalieScores(goalies), "goalies");
+
 export const getPlayersStatsSeason = async (
   report: Report,
   season?: number,
   teamId: string = DEFAULT_TEAM_ID,
 ) => {
-  const seasons = await getSeasonParam(teamId, report, season);
-  if (report === "both") {
-    const players = await getPlayersForReports(
-      teamId,
-      ["regular", "playoffs"],
-      seasons,
-    );
-    const merged = mergePlayersSameSeason(players);
-    const scoredData = applyPlayerScores(merged);
-    applyPlayerScoresByPosition(scoredData);
-    return sortItemsByStatField(scoredData, "players");
-  }
-
-  const players = await getPlayersForSeasons(teamId, report, seasons);
-  const scoredData = applyPlayerScores(players);
-  applyPlayerScoresByPosition(scoredData);
-  return sortItemsByStatField(scoredData, "players");
+  const seasons = await getRequestedSeasons(teamId, report, season);
+  return scoreAndSortPlayers(await loadPlayers(teamId, report, seasons));
 };
 
 export const getGoaliesStatsSeason = async (
@@ -171,111 +169,30 @@ export const getGoaliesStatsSeason = async (
   season?: number,
   teamId: string = DEFAULT_TEAM_ID,
 ) => {
-  const seasons = await getSeasonParam(teamId, report, season);
-  if (report === "both") {
-    const goalies = await getGoaliesForReports(
-      teamId,
-      ["regular", "playoffs"],
-      seasons,
-    );
-    const merged = mergeGoaliesSameSeason(goalies);
-    const scoredData = applyGoalieScores(merged);
-    return sortItemsByStatField(scoredData, "goalies");
-  }
-
-  const goalies = await getGoaliesForSeasons(teamId, report, seasons);
-  const scoredData = applyGoalieScores(goalies);
-  return sortItemsByStatField(scoredData, "goalies");
-};
-
-const getPlayersCombinedForReport = async (
-  teamId: string,
-  report: CsvReport,
-  startFrom?: number,
-) => {
-  let seasons = await availableSeasons(teamId, report);
-  if (startFrom !== undefined) {
-    seasons = seasons.filter((season) => season >= startFrom);
-  }
-
-  const players = await getPlayersForSeasons(teamId, report, seasons);
-  const combined = mapCombinedPlayerDataFromPlayersWithSeason(players);
-  const scored = applyPlayerScores(combined);
-  applyPlayerScoresByPosition(scored);
-  return sortItemsByStatField(scored, "players");
-};
-
-const getGoaliesCombinedForReport = async (
-  teamId: string,
-  report: CsvReport,
-  startFrom?: number,
-) => {
-  let seasons = await availableSeasons(teamId, report);
-  if (startFrom !== undefined) {
-    seasons = seasons.filter((season) => season >= startFrom);
-  }
-
-  const goalies = await getGoaliesForSeasons(teamId, report, seasons);
-  const combined = mapCombinedGoalieDataFromGoaliesWithSeason(goalies);
-  const scored = applyGoalieScores(combined);
-  return sortItemsByStatField(scored, "goalies");
-};
-
-const getPlayersStatsCombinedBoth = async (
-  teamId: string,
-  startFrom?: number,
-) => {
-  let seasons = await availableSeasons(teamId, "both");
-  if (startFrom !== undefined) {
-    seasons = seasons.filter((season) => season >= startFrom);
-  }
-
-  const players = await getPlayersForReports(
-    teamId,
-    ["regular", "playoffs"],
-    seasons,
-  );
-  const mergedBySeason = mergePlayersSameSeason(players);
-  const combined = mapCombinedPlayerDataFromPlayersWithSeason(mergedBySeason);
-  const scored = applyPlayerScores(combined);
-  applyPlayerScoresByPosition(scored);
-  return sortItemsByStatField(scored, "players");
-};
-
-const getGoaliesStatsCombinedBoth = async (
-  teamId: string,
-  startFrom?: number,
-) => {
-  let seasons = await availableSeasons(teamId, "both");
-  if (startFrom !== undefined) {
-    seasons = seasons.filter((season) => season >= startFrom);
-  }
-
-  const goalies = await getGoaliesForReports(
-    teamId,
-    ["regular", "playoffs"],
-    seasons,
-  );
-  const mergedBySeason = mergeGoaliesSameSeason(goalies);
-  const combined = mapCombinedGoalieDataFromGoaliesWithSeason(mergedBySeason);
-  const scored = applyGoalieScores(combined);
-  return sortItemsByStatField(scored, "goalies");
+  const seasons = await getRequestedSeasons(teamId, report, season);
+  return scoreAndSortGoalies(await loadGoalies(teamId, report, seasons));
 };
 
 export const getPlayersStatsCombined = async (
   report: Report,
   teamId: string = DEFAULT_TEAM_ID,
   startFrom?: number,
-) =>
-  report === "both"
-    ? getPlayersStatsCombinedBoth(teamId, startFrom)
-    : getPlayersCombinedForReport(teamId, report, startFrom);
+) => {
+  const seasons = await getCombinedSeasons(teamId, report, startFrom);
+  const players = await loadPlayers(teamId, report, seasons);
+  return scoreAndSortPlayers(
+    mapCombinedPlayerDataFromPlayersWithSeason(players),
+  );
+};
 
 export const getGoaliesStatsCombined = async (
   report: Report,
   teamId: string = DEFAULT_TEAM_ID,
   startFrom?: number,
-) =>
-  report === "both"
-    ? getGoaliesStatsCombinedBoth(teamId, startFrom)
-    : getGoaliesCombinedForReport(teamId, report, startFrom);
+) => {
+  const seasons = await getCombinedSeasons(teamId, report, startFrom);
+  const goalies = await loadGoalies(teamId, report, seasons);
+  return scoreAndSortGoalies(
+    mapCombinedGoalieDataFromGoaliesWithSeason(goalies),
+  );
+};
