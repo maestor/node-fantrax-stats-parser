@@ -1709,7 +1709,7 @@ export const registerCareerRouteIntegrationTests = (): void => {
       }
     });
 
-    test("returns most-claims highlights with per-team transaction counts from the live DB", async () => {
+    test("keeps live claim and drop counts separate and pages tied drops by name", async () => {
       const db = await createIntegrationDb();
 
       try {
@@ -1807,6 +1807,19 @@ export const registerCareerRouteIntegrationTests = (): void => {
             rawName: "Goalie Claimer",
             rawPosition: "G",
           },
+          ...[
+            { teamId: "1", fantraxEntityId: "p-claim", rawName: "Claim King", rawPosition: "F" },
+            { teamId: "5", fantraxEntityId: "g-claim", rawName: "Goalie Claimer", rawPosition: "G" },
+          ].flatMap((entity) =>
+            [12, 13, 14].map(
+              (day): ClaimHighlightSeed => ({
+                ...entity,
+                season: 2025,
+                occurredAt: `2026-03-${day}T16:38:00.000Z`,
+                actionType: "drop",
+              }),
+            ),
+          ),
         ]);
 
         const req = createRequest({
@@ -1820,6 +1833,7 @@ export const registerCareerRouteIntegrationTests = (): void => {
 
         const body = getJsonBody<Record<string, unknown>>(res);
         expect(res.statusCode).toBe(HTTP_STATUS.OK);
+        expect(res.getHeader("x-stats-data-source")).toBe("db");
         expect(body).toEqual({
           type: "most-claims",
           minAllowed: 3,
@@ -1847,6 +1861,49 @@ export const registerCareerRouteIntegrationTests = (): void => {
           ],
         });
         expectObjectSchema("CareerTransactionHighlightPage", body);
+
+        const dropItems = [
+          {
+            id: "p-claim",
+            name: "Claim King",
+            position: "F",
+            transactionCount: 3,
+            teams: [{ id: "1", name: "Colorado Avalanche", count: 3 }],
+          },
+          {
+            id: "g-claim",
+            name: "Goalie Claimer",
+            position: "G",
+            transactionCount: 3,
+            teams: [{ id: "5", name: "Montreal Canadiens", count: 3 }],
+          },
+        ];
+        for (const [skip, item] of dropItems.entries()) {
+          const dropReq = createRequest({
+            method: "GET",
+            url: `/career/highlights/most-drops?skip=${skip}&take=1`,
+            params: { type: "most-drops" },
+          });
+          const dropRes = createResponse();
+
+          await getCareerHighlights(
+            asRouteReq<CareerHighlightsReq>(dropReq),
+            dropRes,
+          );
+
+          expect(dropRes.statusCode).toBe(HTTP_STATUS.OK);
+          expect(dropRes.getHeader("x-stats-data-source")).toBe("db");
+          const dropBody = getJsonBody(dropRes);
+          expect(dropBody).toEqual({
+            type: "most-drops",
+            minAllowed: 3,
+            skip,
+            take: 1,
+            total: 2,
+            items: [item],
+          });
+          expectObjectSchema("CareerTransactionHighlightPage", dropBody);
+        }
       } finally {
         await db.cleanup();
       }

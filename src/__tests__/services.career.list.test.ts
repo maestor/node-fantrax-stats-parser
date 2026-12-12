@@ -7,8 +7,7 @@ import {
   getCareerIdentitiesWithoutStatsFromDb,
   getAllGoalieCareerRowsFromDb,
   getAllPlayerCareerRowsFromDb,
-  getClaimTransactionHighlightRowsFromDb,
-  getDropTransactionHighlightRowsFromDb,
+  getClaimDropTransactionHighlightRowsFromDb,
   getPlayoffSeasons,
   getReunionTransactionHighlightRowsFromDb,
   getTradeTransactionHighlightRowsFromDb,
@@ -263,14 +262,9 @@ describe("services", () => {
         getAllGoalieCareerRowsFromDb as jest.MockedFunction<
           typeof getAllGoalieCareerRowsFromDb
         >;
-      const mockGetClaimTransactionHighlightRowsFromDb =
-        getClaimTransactionHighlightRowsFromDb as jest.MockedFunction<
-          typeof getClaimTransactionHighlightRowsFromDb
-        >;
-      const mockGetDropTransactionHighlightRowsFromDb =
-        getDropTransactionHighlightRowsFromDb as jest.MockedFunction<
-          typeof getDropTransactionHighlightRowsFromDb
-        >;
+      const mockGetClaimDropTransactionHighlightRowsFromDb = jest.mocked(
+        getClaimDropTransactionHighlightRowsFromDb,
+      );
       const mockGetPlayoffSeasons =
         getPlayoffSeasons as jest.MockedFunction<typeof getPlayoffSeasons>;
       const mockGetTradeTransactionHighlightRowsFromDb =
@@ -1483,7 +1477,7 @@ describe("services", () => {
       });
 
       test("builds most-claims highlights with per-team counts sorted descending", async () => {
-        mockGetClaimTransactionHighlightRowsFromDb.mockResolvedValue([
+        mockGetClaimDropTransactionHighlightRowsFromDb.mockResolvedValueOnce([
           {
             id: "p-claim",
             name: "Claim King",
@@ -1617,7 +1611,7 @@ describe("services", () => {
       });
 
       test("throws when a transaction highlight row is missing position", async () => {
-        mockGetDropTransactionHighlightRowsFromDb.mockResolvedValue([
+        mockGetClaimDropTransactionHighlightRowsFromDb.mockResolvedValueOnce([
           {
             id: "p-broken-drop",
             name: "Broken Drop",

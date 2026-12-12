@@ -370,12 +370,12 @@ const mapCareerReunionHighlightRow = (
   type: row.reunion_type,
 });
 
-export const getClaimTransactionHighlightRowsFromDb = async (): Promise<
-  CareerTransactionHighlightDbRow[]
-> => {
+export const getClaimDropTransactionHighlightRowsFromDb = async (
+  action: "claim" | "drop",
+): Promise<CareerTransactionHighlightDbRow[]> => {
   const db = getDbClient();
-  const result = await db.execute(
-    `SELECT
+  const result = await db.execute({
+    sql: `SELECT
        cei.fantrax_entity_id AS entity_id,
        COALESCE(fe.name, cei.raw_name) AS name,
        COALESCE(fe.position, cei.raw_position) AS position,
@@ -383,7 +383,7 @@ export const getClaimTransactionHighlightRowsFromDb = async (): Promise<
        COUNT(*) AS transaction_count
      FROM claim_event_items cei
      LEFT JOIN fantrax_entities fe ON fe.fantrax_id = cei.fantrax_entity_id
-     WHERE cei.action_type = 'claim'
+     WHERE cei.action_type = ?
        AND cei.fantrax_entity_id IS NOT NULL
      GROUP BY
        cei.fantrax_entity_id,
@@ -391,34 +391,8 @@ export const getClaimTransactionHighlightRowsFromDb = async (): Promise<
        COALESCE(fe.position, cei.raw_position),
        cei.team_id
      ORDER BY name ASC, entity_id ASC, cei.team_id ASC`,
-  );
-  return castRows<CareerTransactionHighlightSqlRow>(result.rows).map(
-    mapCareerTransactionHighlightRow,
-  );
-};
-
-export const getDropTransactionHighlightRowsFromDb = async (): Promise<
-  CareerTransactionHighlightDbRow[]
-> => {
-  const db = getDbClient();
-  const result = await db.execute(
-    `SELECT
-       cei.fantrax_entity_id AS entity_id,
-       COALESCE(fe.name, cei.raw_name) AS name,
-       COALESCE(fe.position, cei.raw_position) AS position,
-       cei.team_id,
-       COUNT(*) AS transaction_count
-     FROM claim_event_items cei
-     LEFT JOIN fantrax_entities fe ON fe.fantrax_id = cei.fantrax_entity_id
-     WHERE cei.action_type = 'drop'
-       AND cei.fantrax_entity_id IS NOT NULL
-     GROUP BY
-       cei.fantrax_entity_id,
-       COALESCE(fe.name, cei.raw_name),
-       COALESCE(fe.position, cei.raw_position),
-       cei.team_id
-     ORDER BY name ASC, entity_id ASC, cei.team_id ASC`,
-  );
+    args: [action],
+  });
   return castRows<CareerTransactionHighlightSqlRow>(result.rows).map(
     mapCareerTransactionHighlightRow,
   );
