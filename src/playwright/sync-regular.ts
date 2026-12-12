@@ -33,6 +33,10 @@ import {
 import { TEAMS } from "../config/index.js";
 import type { Team } from "../shared/types/index.js";
 import { getDbClient } from "../db/client.js";
+import {
+  type RegularResultTeam,
+  writeRegularResults,
+} from "./standings-results.js";
 
 type LeaguePeriods = {
   regularStartDate: string;
@@ -54,16 +58,7 @@ type LeagueIdsFileV2 = {
   seasons: LeagueSeasonInfo[];
 };
 
-type RegularStandingsTeam = Team & {
-  wins: number;
-  losses: number;
-  ties: number;
-  points: number;
-  divWins: number;
-  divLosses: number;
-  divTies: number;
-  isRegularChampion: boolean;
-};
+type RegularStandingsTeam = Team & Required<RegularResultTeam>;
 
 type RegularSeason = {
   year: number;
@@ -119,34 +114,6 @@ const readExistingFile = (): Map<number, RegularSeason> => {
     );
   }
   return seasonByYear;
-};
-
-const importToDb = async (file: RegularFile): Promise<void> => {
-  const db = getDbClient();
-  let upserted = 0;
-  for (const season of file.seasons) {
-    for (const team of season.teams) {
-      await db.execute({
-        sql: `INSERT OR REPLACE INTO regular_results
-                (team_id, season, wins, losses, ties, points, div_wins, div_losses, div_ties, is_regular_champion)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        args: [
-          team.id,
-          season.year,
-          team.wins,
-          team.losses,
-          team.ties,
-          team.points,
-          team.divWins,
-          team.divLosses,
-          team.divTies,
-          team.isRegularChampion ? 1 : 0,
-        ],
-      });
-      upserted++;
-    }
-  }
-  console.info(`✅  Imported ${upserted} regular season records into DB.`);
 };
 
 async function main(): Promise<void> {
@@ -309,7 +276,8 @@ async function main(): Promise<void> {
     console.info(`\n💾  Saved to ${REGULAR_PATH}`);
 
     if (shouldImportDb) {
-      await importToDb(file);
+      const upserted = await writeRegularResults(getDbClient(), file.seasons);
+      console.info(`✅  Imported ${upserted} regular season records into DB.`);
     }
   } finally {
     await browser.close();
