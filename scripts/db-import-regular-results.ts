@@ -20,6 +20,10 @@ import { readFileSync } from "fs";
 import path from "path";
 import { spawnSync } from "child_process";
 import { getDbClient } from "../src/db/client.js";
+import {
+  type RegularResultTeam,
+  writeRegularResults,
+} from "../src/playwright/standings-results.js";
 import { selectImportSeasons } from "./import-season.js";
 
 const REGULAR_PATH = path.resolve(
@@ -29,21 +33,9 @@ const REGULAR_PATH = path.resolve(
   "fantrax-regular.json",
 );
 
-type TeamEntry = {
-  id: string;
-  wins: number;
-  losses: number;
-  ties: number;
-  points: number;
-  divWins: number;
-  divLosses: number;
-  divTies: number;
-  isRegularChampion?: boolean;
-};
-
 type Season = {
   year: number;
-  teams: TeamEntry[];
+  teams: RegularResultTeam[];
 };
 
 type RegularFile = {
@@ -75,30 +67,7 @@ const main = async () => {
 
   const seasons = selectImportSeasons(file.seasons, process.argv.slice(2));
   const db = getDbClient();
-  let upserted = 0;
-
-  for (const season of seasons) {
-    for (const team of season.teams) {
-      await db.execute({
-        sql: `INSERT OR REPLACE INTO regular_results
-                (team_id, season, wins, losses, ties, points, div_wins, div_losses, div_ties, is_regular_champion)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        args: [
-          team.id,
-          season.year,
-          team.wins,
-          team.losses,
-          team.ties,
-          team.points,
-          team.divWins,
-          team.divLosses,
-          team.divTies,
-          team.isRegularChampion ? 1 : 0,
-        ],
-      });
-      upserted++;
-    }
-  }
+  const upserted = await writeRegularResults(db, seasons);
 
   await db.execute({
     sql: "INSERT OR REPLACE INTO import_metadata (key, value) VALUES (?, ?)",

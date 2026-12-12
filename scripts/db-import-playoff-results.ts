@@ -3,7 +3,7 @@
 // Imports playoff round results from the local fantrax-playoffs.json mapping
 // into the playoff_results database table — without requiring a full re-sync.
 //
-// Requires schemaVersion 3 (roundReached + isChampion fields).
+// Accepts schema versions 2 and 3 and skips teams without round data.
 // Use: npm run db:import:playoff-results
 // Set USE_REMOTE_DB=true in .env to target remote Turso instead of local.db
 
@@ -21,6 +21,10 @@ import { readFileSync } from "fs";
 import path from "path";
 import { spawnSync } from "child_process";
 import { getDbClient } from "../src/db/client.js";
+import {
+  type PlayoffResultTeam,
+  writePlayoffResults,
+} from "../src/playwright/standings-results.js";
 import { selectImportSeasons } from "./import-season.js";
 
 const PLAYOFFS_PATH = path.resolve(
@@ -30,15 +34,9 @@ const PLAYOFFS_PATH = path.resolve(
   "fantrax-playoffs.json",
 );
 
-type TeamEntry = {
-  id: string;
-  roundReached?: number;
-  isChampion?: boolean;
-};
-
 type Season = {
   year: number;
-  teams: TeamEntry[];
+  teams: PlayoffResultTeam[];
 };
 
 type PlayoffsFile = {
@@ -73,24 +71,11 @@ const main = async () => {
 
   const seasons = selectImportSeasons(file.seasons, process.argv.slice(2));
   const db = getDbClient();
-  let upserted = 0;
-  let skipped = 0;
-
-  for (const season of seasons) {
-    for (const team of season.teams) {
-      if (team.roundReached == null) {
-        skipped++;
-        continue; // v2 entry — no round data
-      }
-      const round = team.isChampion ? 5 : team.roundReached;
-      await db.execute({
-        sql: `INSERT OR REPLACE INTO playoff_results (team_id, season, round)
-              VALUES (?, ?, ?)`,
-        args: [team.id, season.year, round],
-      });
-      upserted++;
-    }
-  }
+  const { upserted, skipped } = await writePlayoffResults(
+    db,
+    seasons,
+    (round) => round ?? undefined,
+  );
 
   await db.execute({
     sql: "INSERT OR REPLACE INTO import_metadata (key, value) VALUES (?, ?)",

@@ -18,10 +18,11 @@ import { CURRENT_SEASON } from "../../src/config/index.js";
 import { FINAL_STAT_KEYS } from "../../src/playwright/finals-file.js";
 
 if (process.argv[2] === "--fixture") {
-  const [report, season] = process.argv.slice(3);
-  childProcess.spawnSync = (() => ({
-    status: 0,
-  })) as unknown as typeof childProcess.spawnSync;
+  const [report, season, snapshotStatus] = process.argv.slice(3);
+  childProcess.spawnSync = ((command: string, args: string[]) => {
+    console.info("FIXTURE snapshot:", command, ...args);
+    return { status: Number(snapshotStatus) };
+  }) as unknown as typeof childProcess.spawnSync;
   syncBuiltinESMExports();
   process.argv = [
     process.argv[0],
@@ -64,18 +65,27 @@ if (process.argv[2] === "--fixture") {
                 {
                   id: "1",
                   wins: 1,
-                  losses: 1,
-                  ties: 0,
-                  points: 1,
-                  divWins: 1,
-                  divLosses: 1,
-                  divTies: 0,
+                  losses: 2,
+                  ties: 3,
+                  points: 4,
+                  divWins: 5,
+                  divLosses: 6,
+                  divTies: 7,
                   isRegularChampion: true,
                 },
               ],
             }
           : report === "playoff"
-            ? { year, teams: [{ id: "1", roundReached: 2, isChampion: false }] }
+            ? {
+                year,
+                teams: [
+                  { id: "1", roundReached: 2 },
+                  { id: "2", roundReached: 4, isChampion: true },
+                  { id: "3" },
+                  { id: "4", roundReached: null },
+                  { id: "5", roundReached: 0 },
+                ],
+              }
             : {
                 year,
                 awayTeam: team("1", true),
@@ -92,7 +102,7 @@ if (process.argv[2] === "--fixture") {
         dir,
         `fantrax-${report === "playoff" ? "playoffs" : report}.json`,
       );
-      const run = async (year: number) => {
+      const run = async (year: number, snapshotStatus = 0) => {
         const child = spawn(
           process.execPath,
           [
@@ -102,6 +112,7 @@ if (process.argv[2] === "--fixture") {
             "--fixture",
             report,
             String(year),
+            String(snapshotStatus),
           ],
           {
             cwd,
@@ -133,7 +144,7 @@ if (process.argv[2] === "--fixture") {
         writeFileSync(
           filename,
           JSON.stringify({
-            schemaVersion: report === "playoff" ? 3 : 1,
+            schemaVersion: report === "playoff" ? 2 : 1,
             leagueName: "Fixture",
             scrapedAt: "fixture",
             seasons: [season(CURRENT_SEASON - 1), season(CURRENT_SEASON)],
@@ -141,24 +152,87 @@ if (process.argv[2] === "--fixture") {
         );
         const first = await run(CURRENT_SEASON - 1);
         assert.equal(first.code, 0, first.output);
+        const standings = report !== "finals";
+        if (standings) {
+          const scope = report === "playoff" ? "playoffs" : report;
+          assert.ok(
+            first.output.includes(
+              `FIXTURE snapshot: npm run snapshot:generate -- --scope=leaderboard-${scope}`,
+            ),
+            first.output,
+          );
+        }
         const previous = (
           await db.execute({
-            sql: `SELECT * FROM ${table} WHERE season = ?`,
+            sql: `SELECT * FROM ${table} WHERE season = ? ORDER BY 1`,
             args: [CURRENT_SEASON - 1],
           })
         ).rows;
+        if (report === "regular") {
+          assert.deepEqual(
+            previous.map(
+              ({
+                wins,
+                losses,
+                ties,
+                points,
+                div_wins,
+                div_losses,
+                div_ties,
+                is_regular_champion,
+              }) => [
+                wins,
+                losses,
+                ties,
+                points,
+                div_wins,
+                div_losses,
+                div_ties,
+                is_regular_champion,
+              ],
+            ),
+            [[1, 2, 3, 4, 5, 6, 7, 1]],
+          );
+        } else if (report === "playoff") {
+          assert.deepEqual(
+            previous.map(({ team_id, round }) => [team_id, round]),
+            [
+              ["1", 2],
+              ["2", 5],
+              ["5", 0],
+            ],
+          );
+        }
         const mapping = JSON.parse(readFileSync(filename, "utf8"));
         if (report === "regular") mapping.seasons[0].teams[0].points = 999;
         else if (report === "playoff")
           mapping.seasons[0].teams[0].roundReached = 4;
         else mapping.seasons[0].wonOnHomeTiebreak = true;
         writeFileSync(filename, JSON.stringify(mapping));
-        const current = await run(CURRENT_SEASON);
-        assert.equal(current.code, 0, current.output);
+        if (standings) {
+          await db.execute(
+            "DELETE FROM import_metadata WHERE key = 'last_modified'",
+          );
+        }
+        const current = await run(CURRENT_SEASON, standings ? 1 : 0);
+        assert.equal(current.code, standings ? 1 : 0, current.output);
+        if (standings) {
+          assert.match(current.output, /Snapshot generation failed after/);
+          assert.match(
+            String(
+              (
+                await db.execute(
+                  "SELECT value FROM import_metadata WHERE key = 'last_modified'",
+                )
+              ).rows[0]?.value,
+            ),
+            /^\d{4}-\d{2}-\d{2}T/,
+          );
+        }
         assert.deepEqual(
           (
             await db.execute({
-              sql: `SELECT * FROM ${table} WHERE season = ?`,
+              sql: `SELECT * FROM ${table} WHERE season = ? ORDER BY 1`,
               args: [CURRENT_SEASON - 1],
             })
           ).rows,
@@ -171,7 +245,7 @@ if (process.argv[2] === "--fixture") {
               args: [CURRENT_SEASON],
             })
           ).rows.length,
-          1,
+          previous.length,
         );
         const missing = await run(CURRENT_SEASON + 1);
         assert.equal(missing.code, 1, missing.output);

@@ -13,7 +13,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { createClient } from "@libsql/client";
 import { CURRENT_SEASON } from "../../src/config/index.js";
+import { migrateDb } from "../../src/db/schema.js";
 
 if (process.argv[2] === "--fixture") {
   const report = process.argv[3];
@@ -46,7 +48,7 @@ if (process.argv[2] === "--fixture") {
     process.argv[0],
     `sync-${report}`,
     `--year=${CURRENT_SEASON}`,
-    "--strict",
+    process.argv[4] ?? "--strict",
   ];
   await import(`../../src/playwright/sync-${report}.js`);
 } else {
@@ -125,6 +127,108 @@ if (process.argv[2] === "--fixture") {
         rmSync(cwd, { recursive: true, force: true });
       }
     });
+  for (const report of ["regular", "playoffs"]) {
+    test(`${report} sync --import-db writes retained standings to the configured DB`, async () => {
+      const cwd = mkdtempSync(path.join(tmpdir(), "sync-results-"));
+      const dir = path.join(cwd, "src/playwright/.fantrax");
+      const url = `file:${path.join(cwd, "standings.db")}`;
+      const db = createClient({ url });
+      const playoff = report === "playoffs";
+      const year = CURRENT_SEASON - 1;
+      try {
+        await migrateDb(db);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(path.join(dir, "fantrax-auth.json"), "{}");
+        writeFileSync(
+          path.join(dir, "fantrax-leagues.json"),
+          JSON.stringify({
+            schemaVersion: 2,
+            seasons: [{ year: CURRENT_SEASON, leagueId: "fixture" }],
+          }),
+        );
+        writeFileSync(
+          path.join(dir, `fantrax-${report}.json`),
+          JSON.stringify({
+            schemaVersion: playoff ? 2 : 1,
+            seasons: [
+              {
+                year,
+                teams: playoff
+                  ? [
+                      { id: "1", roundReached: 4, isChampion: true },
+                      { id: "2", roundReached: 2 },
+                      { id: "3" },
+                      { id: "4", roundReached: 0 },
+                    ]
+                  : [
+                      {
+                        id: "1",
+                        wins: 1,
+                        losses: 2,
+                        ties: 3,
+                        points: 4,
+                        divWins: 5,
+                        divLosses: 6,
+                        divTies: 7,
+                        isRegularChampion: true,
+                      },
+                    ],
+              },
+            ],
+          }),
+        );
+        const result = spawnSync(
+          process.execPath,
+          [
+            "--import",
+            import.meta.resolve("tsx"),
+            fileURLToPath(import.meta.url),
+            "--fixture",
+            report,
+            "--import-db",
+          ],
+          {
+            cwd,
+            env: { ...process.env, TURSO_DATABASE_URL: url },
+            encoding: "utf8",
+            timeout: 10_000,
+          },
+        );
+        const output = result.stdout + result.stderr;
+        assert.equal(result.status, 0, output);
+        assert.match(output, /Fixture Fantrax unavailable/);
+        assert.match(output, /FIXTURE browser closed/);
+        const results = await db.execute(
+          playoff
+            ? "SELECT team_id, season, round FROM playoff_results ORDER BY team_id"
+            : `SELECT team_id, season, wins, losses, ties, points, div_wins,
+                div_losses, div_ties, is_regular_champion FROM regular_results`,
+        );
+        assert.deepEqual(
+          results.rows.map((row) =>
+            results.columns.map((column) => row[column]),
+          ),
+          playoff
+            ? [
+                ["1", year, 5],
+                ["2", year, 2],
+              ]
+            : [["1", year, 1, 2, 3, 4, 5, 6, 7, 1]],
+        );
+        assert.deepEqual(
+          (
+            await db.execute(
+              "SELECT value FROM import_metadata WHERE key = 'last_modified'",
+            )
+          ).rows,
+          [],
+        );
+      } finally {
+        db.close();
+        rmSync(cwd, { recursive: true, force: true });
+      }
+    });
+  }
   test("CSV pipeline returns failure and keeps source files when DB import fails", () => {
     const cwd = mkdtempSync(path.join(tmpdir(), "csv-pipeline-"));
     try {

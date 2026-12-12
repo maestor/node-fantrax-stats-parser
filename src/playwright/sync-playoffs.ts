@@ -30,6 +30,7 @@ import type { Team } from "../shared/types/index.js";
 import { getDbClient } from "../db/client.js";
 
 import { computeManual2018PlayoffsTeamRuns } from "./compute-manual-data.js";
+import { writePlayoffResults } from "./standings-results.js";
 
 type LeaguePeriods = {
   regularStartDate: string;
@@ -175,26 +176,6 @@ const ensureRosterTeamIds = async (args: {
   }
 
   return enriched;
-};
-
-const upsertPlayoffResultsToDb = async (
-  seasons: PlayoffsSeason[],
-): Promise<void> => {
-  const db = getDbClient();
-  let upserted = 0;
-  for (const season of seasons) {
-    for (const team of season.teams) {
-      if (!team.roundReached) continue; // skip teams without round data (v2 holdover)
-      const round = team.isChampion ? 5 : team.roundReached;
-      await db.execute({
-        sql: `INSERT OR REPLACE INTO playoff_results (team_id, season, round)
-              VALUES (?, ?, ?)`,
-        args: [team.id, season.year, round],
-      });
-      upserted++;
-    }
-  }
-  console.info(`Upserted ${upserted} playoff result(s) into database.`);
 };
 
 async function main(): Promise<void> {
@@ -409,7 +390,12 @@ async function main(): Promise<void> {
     console.info(`Saved playoffs mapping to ${PLAYOFFS_PATH}`);
 
     if (importDb) {
-      await upsertPlayoffResultsToDb([...seasonByYear.values()]);
+      const { upserted } = await writePlayoffResults(
+        getDbClient(),
+        [...seasonByYear.values()],
+        (round) => round || undefined,
+      );
+      console.info(`Upserted ${upserted} playoff result(s) into database.`);
     }
   } finally {
     await browser.close();
