@@ -17,7 +17,7 @@ import type {
   Player,
   PlayerWithSeason,
 } from "./types.js";
-import type { CsvReport, Report } from "../../shared/types/index.js";
+import type { Report } from "../../shared/types/index.js";
 
 const getRequestedSeasons = async (
   teamId: string,
@@ -39,22 +39,6 @@ const getCombinedSeasons = async (
   return startFrom === undefined
     ? seasons
     : seasons.filter((season) => season >= startFrom);
-};
-
-const loadRows = async <Row>(
-  query: (teamId: string, season: number, report: CsvReport) => Promise<Row[]>,
-  teamId: string,
-  report: Report,
-  seasons: readonly number[],
-): Promise<Row[]> => {
-  const reports: CsvReport[] =
-    report === "both" ? ["regular", "playoffs"] : [report];
-  const rows = await Promise.all(
-    reports.flatMap((csvReport) =>
-      seasons.map((season) => query(teamId, season, csvReport)),
-    ),
-  );
-  return rows.flat();
 };
 
 const mergePlayersSameSeason = (
@@ -133,7 +117,8 @@ const loadPlayers = async (
   report: Report,
   seasons: readonly number[],
 ): Promise<PlayerWithSeason[]> => {
-  const players = await loadRows(getPlayersFromDb, teamId, report, seasons);
+  if (!seasons.length) return [];
+  const players = await getPlayersFromDb(teamId, seasons, report);
   return report === "both" ? mergePlayersSameSeason(players) : players;
 };
 
@@ -142,7 +127,8 @@ const loadGoalies = async (
   report: Report,
   seasons: readonly number[],
 ): Promise<GoalieWithSeason[]> => {
-  const goalies = await loadRows(getGoaliesFromDb, teamId, report, seasons);
+  if (!seasons.length) return [];
+  const goalies = await getGoaliesFromDb(teamId, seasons, report);
   return report === "both" ? mergeGoaliesSameSeason(goalies) : goalies;
 };
 

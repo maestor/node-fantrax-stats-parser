@@ -228,13 +228,20 @@ describe("fantrax entity helpers", () => {
   });
 
   describe("buildFantraxEntityUpsertStatements", () => {
-    test("builds one upsert statement per entity", () => {
+    test("upserts multiple roster identities in one statement", () => {
       const statements = buildFantraxEntityUpsertStatements([
         {
           fantraxId: "p001",
           name: "Skater One",
           position: "F",
           firstSeenSeason: 2012,
+          lastSeenSeason: 2025,
+        },
+        {
+          fantraxId: "g001",
+          name: "Goalie One",
+          position: "G",
+          firstSeenSeason: 2024,
           lastSeenSeason: 2025,
         },
       ]);
@@ -244,7 +251,10 @@ describe("fantrax entity helpers", () => {
           sql: expect.stringContaining(
             "ON CONFLICT(fantrax_id) DO UPDATE SET",
           ),
-          args: ["p001", "Skater One", "F", 2012, 2025],
+          args: [
+            "p001", "Skater One", "F", 2012, 2025,
+            "g001", "Goalie One", "G", 2024, 2025,
+          ],
         },
       ]);
       const [statement] = statements;

@@ -80,14 +80,14 @@ describe("services", () => {
         const regular = { ...mockPlayerWithSeason, games: 12, points: 6 };
         const playoffs = { ...mockPlayerWithSeason, games: 4, points: 3 };
 
-        (getPlayersFromDb as jest.Mock)
-          .mockResolvedValueOnce([regular])
-          .mockResolvedValueOnce([playoffs]);
+        (getPlayersFromDb as jest.Mock).mockResolvedValueOnce([
+          regular,
+          playoffs,
+        ]);
 
         await getPlayersStatsSeason("both", 2024);
 
-        expect(getPlayersFromDb).toHaveBeenCalledWith("1", 2024, "regular");
-        expect(getPlayersFromDb).toHaveBeenCalledWith("1", 2024, "playoffs");
+        expect(getPlayersFromDb).toHaveBeenCalledWith("1", [2024], "both");
         expect(applyPlayerScores).toHaveBeenCalledWith([
           expect.objectContaining({
             name: "Test Player",
@@ -123,9 +123,10 @@ describe("services", () => {
           savePercent: "0.950",
         };
 
-        (getGoaliesFromDb as jest.Mock)
-          .mockResolvedValueOnce([regular])
-          .mockResolvedValueOnce([playoffs]);
+        (getGoaliesFromDb as jest.Mock).mockResolvedValueOnce([
+          regular,
+          playoffs,
+        ]);
 
         await getGoaliesStatsSeason("both", 2024);
 
@@ -195,7 +196,11 @@ describe("services", () => {
         const result = await getGoaliesStatsCombined("regular");
 
         expect(listAvailableSeasons).toHaveBeenCalledWith("1", "regular");
-        expect(getGoaliesFromDb).toHaveBeenCalledTimes(3);
+        expect(getGoaliesFromDb).toHaveBeenCalledWith(
+          "1",
+          [2012, 2013, 2014],
+          "regular",
+        );
         expect(result).toEqual([mockGoalie]);
       });
 
@@ -208,7 +213,7 @@ describe("services", () => {
 
         expect(listAvailableSeasons).toHaveBeenCalledWith("1", "regular");
         expect(getGoaliesFromDb).toHaveBeenCalledTimes(1);
-        expect(getGoaliesFromDb).toHaveBeenCalledWith("1", 2020, "regular");
+        expect(getGoaliesFromDb).toHaveBeenCalledWith("1", [2020], "regular");
         expect(result).toEqual([mockGoalie]);
       });
 

@@ -569,7 +569,9 @@ export const registerGoalieRouteIntegrationTests = (): void => {
         });
         const res = createResponse();
 
+        const reads = jest.spyOn(db.db, "execute");
         await getGoaliesCombined(asRouteReq<CombinedRouteReq>(req), res);
+        expect(reads).toHaveBeenCalledTimes(1);
 
         const body = getJsonBody<Array<{ seasons: Array<Record<string, unknown>> }>>(res);
         expect(res.statusCode).toBe(HTTP_STATUS.OK);
