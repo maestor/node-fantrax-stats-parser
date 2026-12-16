@@ -41,7 +41,7 @@ const getCombinedSeasons = async (
     : seasons.filter((season) => season >= startFrom);
 };
 
-const mergePlayersSameSeason = (
+export const mergePlayersSameSeason = (
   players: PlayerWithSeason[],
 ): PlayerWithSeason[] => {
   const merged = new Map<string, PlayerWithSeason>();
@@ -76,7 +76,7 @@ const mergePlayersSameSeason = (
   return [...merged.values()];
 };
 
-const mergeGoaliesSameSeason = (
+export const mergeGoaliesSameSeason = (
   goalies: GoalieWithSeason[],
 ): GoalieWithSeason[] => {
   const merged = new Map<string, GoalieWithSeason>();
@@ -166,6 +166,10 @@ export const getPlayersStatsCombined = async (
 ) => {
   const seasons = await getCombinedSeasons(teamId, report, startFrom);
   const players = await loadPlayers(teamId, report, seasons);
+  return combinePlayers(players);
+};
+
+export const combinePlayers = (players: PlayerWithSeason[]) => {
   return scoreAndSortPlayers(
     mapCombinedPlayerDataFromPlayersWithSeason(players),
   );
@@ -178,6 +182,10 @@ export const getGoaliesStatsCombined = async (
 ) => {
   const seasons = await getCombinedSeasons(teamId, report, startFrom);
   const goalies = await loadGoalies(teamId, report, seasons);
+  return combineGoalies(goalies);
+};
+
+export const combineGoalies = (goalies: GoalieWithSeason[]) => {
   return scoreAndSortGoalies(
     mapCombinedGoalieDataFromGoaliesWithSeason(goalies),
   );

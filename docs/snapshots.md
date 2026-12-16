@@ -71,3 +71,13 @@ At runtime the API:
 - falls back to live DB queries if no snapshot is available
 
 Successful responses expose `x-stats-data-source: snapshot` or `x-stats-data-source: db`.
+
+## Stats publication and recovery
+
+Combined player and goalie entries in the v2 manifest select immutable objects under `versions/<sha256>/<logical key>.json`. A missing version uses the legacy path. Other families keep their existing paths. R2 publication reads the remote manifest directly, merges untouched entries on partial runs and uploads with up to six workers. The last write replaces the pointer conditionally against the original ETag (create-only on first publication). Failed payload writes or a conflicting publisher leave the previous stats publication readable. Check the live manifest before retrying an ambiguous timeout. Rerun a conflicting job from the latest DB state. Local files use atomic rename. Serialize local generators.
+
+With R2 credentials configured, the runtime reads the publication pointer from R2. Otherwise it reads the local manifest. The default pointer TTL is 60 seconds. Allow another 15 seconds each for instance and edge caching, up to 90 seconds after successful publication on subsequent GETs. Season and custom-window DB results can take up to 30 seconds after a DB change. An unpublished DB correction does not supersede a published snapshot.
+
+The generator caches unscored historical inputs as checksummed gzip data in JSON under `history/v1/`. The season, team configuration and a stats-only metadata revision determine the key. Each historical CSV replacement changes that revision atomically. Missing teams rebuild on demand. Current rows are shared across reports. Keep separate prefixes and local directories per database. Bump the archive version when input mapping changes. After direct historical SQL edits, run `npm run snapshot:generate -- --scope=stats --rebuild-stats` to replace the archive and use the original DB-backed scoring path for reference. Use the same command at rollover to refresh all teams and reports.
+
+Deploy the API reader before enabling the new generator, then deploy the UI. Purge old long-lived edge entries at cutover. Save the previous manifest and retain its objects and legacy files through rollback. Restore that manifest to roll back stats with the new reader. Before reverting to a legacy reader, refresh legacy files with the old generator against the authoritative DB. Only prune unreferenced versions after caches expire and rollback is no longer needed.

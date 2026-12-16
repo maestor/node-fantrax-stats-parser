@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import type { IncomingMessage, ServerResponse } from "http";
 
-const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
+export const RESPONSE_TTL_SECONDS = 15;
 
 const getHeaderString = (req: IncomingMessage, name: string): string | undefined => {
   const value = req.headers[name.toLowerCase()];
@@ -65,7 +65,7 @@ export const setCachedOkHeaders = (res: ServerResponse, etag: string): void => {
   // Edge cache. Keep max-age=0 so browsers revalidate, while CDN can keep it.
   res.setHeader(
     "Cache-Control",
-    `public, max-age=0, s-maxage=${ONE_YEAR_SECONDS}, stale-while-revalidate=60`
+    `public, max-age=0, s-maxage=${RESPONSE_TTL_SECONDS}, must-revalidate`
   );
   res.setHeader("ETag", etag);
 

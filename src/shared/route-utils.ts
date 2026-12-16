@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "http";
 import { send } from "../http/response.js";
 import {
+  RESPONSE_TTL_SECONDS,
   buildCacheKey,
   isIfNoneMatchHit,
   makeEtagForJson,
@@ -21,7 +22,7 @@ const DATA_SOURCE_HEADER = "x-stats-data-source";
 
 const responseCache = new Map<
   string,
-  { etag: string; data: unknown; dataSource: DataSource }
+  { expiresAt: number; etag: string; data: unknown; dataSource: DataSource }
 >();
 
 const getStatusCode = (err: unknown): number => {
@@ -81,14 +82,24 @@ export const withErrorHandlingCached = async (
 ) => {
   const cacheKey = req ? buildCacheKey(req) : undefined;
   const cached = cacheKey ? responseCache.get(cacheKey) : undefined;
-  if (cached) return sendRouteResult(req, res, cached);
+  if (cached && cached.expiresAt > Date.now())
+    return sendRouteResult(req, res, cached);
 
   try {
     const { data, dataSource } = await handler();
     let etag: string | undefined;
     if (cacheKey) {
       etag = makeEtagForJson(data);
-      responseCache.set(cacheKey, { data, dataSource, etag });
+      const now = Date.now();
+      for (const [key, entry] of responseCache) {
+        if (entry.expiresAt <= now) responseCache.delete(key);
+      }
+      responseCache.set(cacheKey, {
+        data,
+        dataSource,
+        etag,
+        expiresAt: now + RESPONSE_TTL_SECONDS * 1000,
+      });
     }
     sendRouteResult(req, res, { data, dataSource, etag });
   } catch (error) {

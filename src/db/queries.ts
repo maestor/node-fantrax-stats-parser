@@ -160,21 +160,50 @@ const rosterFilter = (
   };
 };
 
-export const getPlayersFromDb = async (
+export const getPlayerInputs = async (
   teamId: string,
   seasons: readonly number[],
   report: Report,
-): Promise<PlayerWithSeason[]> => {
+) => {
   const filter = rosterFilter(teamId, seasons, report);
   const db = getDbClient();
   const result = await db.execute({
-    sql: `SELECT player_id, name, position, games, goals, assists, points, plus_minus,
+    sql: `SELECT report_type, player_id, name, position, games, goals, assists, points, plus_minus,
                  penalties, shots, ppp, shp, hits, blocks, season
           FROM players
           ${filter.sql}`,
     args: filter.args,
   });
-  return castRows<PlayerRow>(result.rows).map(mapPlayerRow);
+  return castRows<PlayerRow & { report_type: CsvReport }>(result.rows).map(
+    (row) => ({ report: row.report_type, data: mapPlayerRow(row) }),
+  );
+};
+
+export const getPlayersFromDb = async (
+  teamId: string,
+  seasons: readonly number[],
+  report: Report,
+): Promise<PlayerWithSeason[]> => {
+  return (await getPlayerInputs(teamId, seasons, report)).map((row) => row.data);
+};
+
+export const getGoalieInputs = async (
+  teamId: string,
+  seasons: readonly number[],
+  report: Report,
+) => {
+  const filter = rosterFilter(teamId, seasons, report);
+  const db = getDbClient();
+  const result = await db.execute({
+    sql: `SELECT report_type, goalie_id, name, games, wins, saves, shutouts, goals, assists, points,
+                 penalties, ppp, shp, gaa, save_percent, season
+          FROM goalies
+          ${filter.sql}`,
+    args: filter.args,
+  });
+  return castRows<GoalieRow & { report_type: CsvReport }>(result.rows).map(
+    (row) => ({ report: row.report_type, data: mapGoalieRow(row) }),
+  );
 };
 
 export const getGoaliesFromDb = async (
@@ -182,16 +211,7 @@ export const getGoaliesFromDb = async (
   seasons: readonly number[],
   report: Report,
 ): Promise<GoalieWithSeason[]> => {
-  const filter = rosterFilter(teamId, seasons, report);
-  const db = getDbClient();
-  const result = await db.execute({
-    sql: `SELECT goalie_id, name, games, wins, saves, shutouts, goals, assists, points,
-                 penalties, ppp, shp, gaa, save_percent, season
-          FROM goalies
-          ${filter.sql}`,
-    args: filter.args,
-  });
-  return castRows<GoalieRow>(result.rows).map(mapGoalieRow);
+  return (await getGoalieInputs(teamId, seasons, report)).map((row) => row.data);
 };
 
 export type CareerIdentityRow = { id: string; name: string; position: "F" | "D" | "G" };

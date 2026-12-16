@@ -8,10 +8,15 @@ if (process.env.USE_REMOTE_DB !== "true") {
   delete process.env.TURSO_AUTH_TOKEN;
 }
 
-import fs from "fs";
-import path from "path";
-import { PutObjectCommand } from "@aws-sdk/client-s3";
-import { TEAMS } from "../src/config/index.js";
+import {
+  publishSnapshots,
+  shouldUploadToR2,
+  type SnapshotEntry,
+} from "./publish-snapshots.js";
+import {
+  getR2SnapshotMaxAttempts,
+  getR2SnapshotRetryBaseDelayMs,
+} from "../src/infra/r2/retry.js";
 import {
   resolveSnapshotGenerationConfig,
   type SnapshotGenerationConfig,
@@ -22,10 +27,6 @@ import {
   getCareerPlayersData,
 } from "../src/features/career/service.js";
 import {
-  getGoaliesStatsCombined,
-  getPlayersStatsCombined,
-} from "../src/features/stats/service.js";
-import {
   getPlayoffLeaderboardData,
   getRegularLeaderboardData,
   getTransactionLeaderboardData,
@@ -35,119 +36,12 @@ import {
   CAREER_PLAYERS_SNAPSHOT_KEY,
   PLAYOFFS_LEADERBOARD_SNAPSHOT_KEY,
   REGULAR_LEADERBOARD_SNAPSHOT_KEY,
-  SNAPSHOT_MANIFEST_KEY,
   TRANSACTIONS_LEADERBOARD_SNAPSHOT_KEY,
-  createSnapshotR2Client,
-  getCareerHighlightsSnapshotKey,
-  getCombinedSnapshotKey,
   getSnapshotBucketName,
-  getSnapshotFilePath,
-  getSnapshotObjectKey,
+  getCareerHighlightsSnapshotKey,
   getSnapshotPrefix,
-  isR2SnapshotConfigAvailable,
-  loadSnapshot,
 } from "../src/infra/snapshots/store.js";
 import { getLastModifiedFromDb } from "../src/db/queries.js";
-import {
-  getR2SnapshotMaxAttempts,
-  getR2SnapshotRetryBaseDelayMs,
-  retryR2Operation,
-  type R2RetryContext,
-} from "../src/infra/r2/retry.js";
-
-type SnapshotEntry = {
-  bytes: number;
-  data: unknown;
-  key: string;
-};
-
-type SnapshotManifest = {
-  generatedAt: string;
-  lastModified: string | null;
-  schemaVersion: number;
-  snapshots: Array<{
-    bytes: number;
-    key: string;
-  }>;
-};
-
-type UploadProgress = {
-  completed: number;
-  total: number;
-};
-
-const shouldUploadToR2 = (): boolean => process.env.USE_R2_SNAPSHOTS === "true";
-
-const getErrorMessage = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
-const logR2Retry = ({
-  delayMs,
-  error,
-  maxAttempts,
-  nextAttempt,
-  operation,
-}: R2RetryContext): void => {
-  console.warn(
-    `⚠️  ${operation} failed: ${getErrorMessage(error)}. ` +
-      `Retrying in ${delayMs}ms (${nextAttempt}/${maxAttempts})...`,
-  );
-};
-
-const logR2UploadSuccess = (
-  snapshotKey: string,
-  uploadProgress: UploadProgress,
-): void => {
-  uploadProgress.completed += 1;
-  console.info(
-    `✅ Uploaded to R2 (${uploadProgress.completed}/${uploadProgress.total}): ` +
-      `${getSnapshotObjectKey(snapshotKey)}`,
-  );
-};
-
-const writeSnapshotFile = (snapshotKey: string, body: string): number => {
-  const filePath = getSnapshotFilePath(snapshotKey);
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, body);
-  return Buffer.byteLength(body);
-};
-
-const uploadSnapshotFile = async (
-  snapshotKey: string,
-  body: string,
-  generatedAt: string,
-): Promise<void> => {
-  const bucketName = getSnapshotBucketName();
-  if (!bucketName) {
-    throw new Error("Missing snapshot bucket configuration");
-  }
-
-  const objectKey = getSnapshotObjectKey(snapshotKey);
-
-  try {
-    await retryR2Operation(
-      `R2 upload ${objectKey}`,
-      () =>
-        createSnapshotR2Client().send(
-          new PutObjectCommand({
-            Bucket: bucketName,
-            Key: objectKey,
-            Body: body,
-            ContentType: "application/json",
-            Metadata: {
-              "generated-at": generatedAt,
-            },
-          }),
-        ),
-      logR2Retry,
-    );
-  } catch (error) {
-    throw new Error(
-      `Failed to upload R2 snapshot ${bucketName}/${objectKey}: ${getErrorMessage(error)}`,
-    );
-  }
-};
-
 const buildSnapshotEntries = async (
   config: SnapshotGenerationConfig,
 ): Promise<SnapshotEntry[]> => {
@@ -157,12 +51,10 @@ const buildSnapshotEntries = async (
     entries.push({
       key: CAREER_PLAYERS_SNAPSHOT_KEY,
       data: await getCareerPlayersData(),
-      bytes: 0,
     });
     entries.push({
       key: CAREER_GOALIES_SNAPSHOT_KEY,
       data: await getCareerGoaliesData(),
-      bytes: 0,
     });
   }
 
@@ -171,7 +63,6 @@ const buildSnapshotEntries = async (
       entries.push({
         key: getCareerHighlightsSnapshotKey(type),
         data: await getCareerHighlightsData(type),
-        bytes: 0,
       });
     }
   }
@@ -180,7 +71,6 @@ const buildSnapshotEntries = async (
     entries.push({
       key: REGULAR_LEADERBOARD_SNAPSHOT_KEY,
       data: await getRegularLeaderboardData(),
-      bytes: 0,
     });
   }
 
@@ -188,7 +78,6 @@ const buildSnapshotEntries = async (
     entries.push({
       key: PLAYOFFS_LEADERBOARD_SNAPSHOT_KEY,
       data: await getPlayoffLeaderboardData(),
-      bytes: 0,
     });
   }
 
@@ -196,85 +85,10 @@ const buildSnapshotEntries = async (
     entries.push({
       key: TRANSACTIONS_LEADERBOARD_SNAPSHOT_KEY,
       data: await getTransactionLeaderboardData(),
-      bytes: 0,
     });
-  }
-
-  if (config.scopes.includes("stats")) {
-    const statsTeamIds =
-      config.statsTeamIds === null
-        ? null
-        : new Set(config.statsTeamIds);
-
-    for (const team of TEAMS) {
-      if (statsTeamIds !== null && !statsTeamIds.has(team.id)) {
-        continue;
-      }
-
-      for (const reportType of config.statsReportTypes) {
-        entries.push({
-          key: getCombinedSnapshotKey("players", reportType, team.id),
-          data: await getPlayersStatsCombined(reportType, team.id),
-          bytes: 0,
-        });
-        entries.push({
-          key: getCombinedSnapshotKey("goalies", reportType, team.id),
-          data: await getGoaliesStatsCombined(reportType, team.id),
-          bytes: 0,
-        });
-      }
-    }
   }
 
   return entries;
-};
-
-const loadExistingManifest = async (): Promise<SnapshotManifest | null> => {
-  try {
-    return await retryR2Operation(
-      `snapshot manifest lookup ${SNAPSHOT_MANIFEST_KEY}`,
-      () => loadSnapshot<SnapshotManifest>(SNAPSHOT_MANIFEST_KEY),
-      logR2Retry,
-    );
-  } catch (error) {
-    console.warn(
-      "⚠️  Failed to load existing snapshot manifest, continuing without merge: " +
-        getErrorMessage(error),
-    );
-    return null;
-  }
-};
-
-const buildSnapshotManifest = (
-  config: SnapshotGenerationConfig,
-  generatedAt: string,
-  lastModified: string | null,
-  entries: readonly SnapshotEntry[],
-  existingManifest: SnapshotManifest | null,
-): SnapshotManifest => {
-  const mergedSnapshots = new Map<string, { bytes: number; key: string }>();
-
-  if (!config.isFullGeneration) {
-    for (const snapshot of existingManifest?.snapshots ?? []) {
-      mergedSnapshots.set(snapshot.key, snapshot);
-    }
-  }
-
-  for (const entry of entries) {
-    mergedSnapshots.set(entry.key, {
-      key: entry.key,
-      bytes: entry.bytes,
-    });
-  }
-
-  return {
-    schemaVersion: 1,
-    generatedAt,
-    lastModified,
-    snapshots: [...mergedSnapshots.values()].sort((a, b) =>
-      a.key.localeCompare(b.key),
-    ),
-  };
 };
 
 const main = async () => {
@@ -287,7 +101,9 @@ const main = async () => {
   console.info(`   Upload to R2: ${shouldUploadToR2()}`);
   console.info(`   Scopes: ${config.scopes.join(", ")}`);
   if (config.scopes.includes("career-highlights")) {
-    console.info(`   Highlight types: ${config.careerHighlightTypes.join(", ")}`);
+    console.info(
+      `   Highlight types: ${config.careerHighlightTypes.join(", ")}`,
+    );
   }
   if (config.scopes.includes("stats")) {
     console.info(`   Stats reports: ${config.statsReportTypes.join(", ")}`);
@@ -307,49 +123,13 @@ const main = async () => {
   }
 
   const entries = await buildSnapshotEntries(config);
-  const existingManifest = config.isFullGeneration
-    ? null
-    : await loadExistingManifest();
-  const uploadProgress: UploadProgress = {
-    completed: 0,
-    total: entries.length + 1,
-  };
-
-  for (const entry of entries) {
-    const body = JSON.stringify(entry.data);
-    entry.bytes = writeSnapshotFile(entry.key, body);
-
-    if (shouldUploadToR2()) {
-      if (!isR2SnapshotConfigAvailable()) {
-        throw new Error(
-          "USE_R2_SNAPSHOTS=true requires R2 snapshot environment variables",
-        );
-      }
-      await uploadSnapshotFile(entry.key, body, generatedAt);
-      logR2UploadSuccess(entry.key, uploadProgress);
-    }
-  }
-
-  const manifest = buildSnapshotManifest(
+  await publishSnapshots(
     config,
+    entries,
     generatedAt,
     lastModified,
-    entries,
-    existingManifest,
+    process.argv.includes("--rebuild-stats"),
   );
-  const manifestBody = JSON.stringify(manifest, null, 2);
-  writeSnapshotFile(SNAPSHOT_MANIFEST_KEY, manifestBody);
-
-  if (shouldUploadToR2()) {
-    await uploadSnapshotFile(
-      SNAPSHOT_MANIFEST_KEY,
-      manifestBody,
-      generatedAt,
-    );
-    logR2UploadSuccess(SNAPSHOT_MANIFEST_KEY, uploadProgress);
-  }
-
-  console.info(`✅ Snapshot generation complete (${entries.length} payloads)`);
 };
 
 main().catch((error) => {
