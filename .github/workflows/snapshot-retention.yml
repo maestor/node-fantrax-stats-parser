@@ -1,0 +1,44 @@
+name: Clean up stats snapshots
+
+on:
+  schedule:
+    - cron: "23 14 * * 0"
+      timezone: Europe/Helsinki
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Record unreferenced versions and delete expired candidates
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fantrax-production-import
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Check published stats and prune expired versions
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_SNAPSHOT_BUCKET_NAME: ${{ vars.R2_SNAPSHOT_BUCKET_NAME }}
+          R2_SNAPSHOT_PREFIX: ${{ vars.R2_SNAPSHOT_PREFIX || 'snapshots' }}
+          APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
+        run: |
+          args=()
+          if [[ "$APPLY" == "true" ]]; then args+=(--apply); fi
+          npm run snapshot:prune -- "${args[@]}"
