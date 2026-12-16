@@ -1,5 +1,6 @@
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { parse } from "csv-parse/sync";
+import { FANTRAX_URLS } from "../config/index.js";
 import { buildRosterCsvUrlForSeason } from "../features/fantrax/roster-url.js";
 import { AUTH_STATE_PATH, parseStringArg, sleep } from "./helpers.js";
 
@@ -98,7 +99,7 @@ export class FantraxRosterHttpClient {
     this.cookies = saved.cookies;
   }
 
-  private async request(url: URL): Promise<Response> {
+  private async request(url: URL, body?: string): Promise<Response> {
     const cookie = this.cookies
       .filter((c) => {
         const domain = c.domain.replace(/^\./, "");
@@ -116,6 +117,8 @@ export class FantraxRosterHttpClient {
       .map((c) => `${c.name}=${c.value}`)
       .join("; ");
     const response = await fetch(url, {
+      method: body === undefined ? "GET" : "POST",
+      body,
       headers: { "user-agent": "Mozilla/5.0", cookie },
       redirect: "error",
       signal: AbortSignal.timeout(60_000),
@@ -133,16 +136,49 @@ export class FantraxRosterHttpClient {
   }
 
   async getLeagueTeams(leagueId: string): Promise<LeagueTeam[]> {
-    const url = new URL("https://www.fantrax.com/fxea/general/getLeagueInfo");
+    const url = new URL("https://www.fantrax.com/fxpa/req");
     url.searchParams.set("leagueId", leagueId);
-    const response = await this.request(url);
-    const info = (await response.json()) as {
-      teamInfo?: Record<string, LeagueTeam>;
+    const response = await this.request(
+      url,
+      JSON.stringify({
+        msgs: [{ method: "getFantasyTeams", data: {} }],
+        uiv: 3,
+        refUrl: `${FANTRAX_URLS.league}/${leagueId}/standings;view=COMBINED`,
+        dt: 1,
+        at: 0,
+        tz: "Europe/Helsinki",
+      }),
+    );
+    const payload = (await response.json()) as {
+      pageError?: unknown;
+      responses?: {
+        pageError?: unknown;
+        errors?: unknown[];
+        data?: { fantasyTeams?: LeagueTeam[] };
+      }[];
     };
-    if (!info.teamInfo || typeof info.teamInfo !== "object")
-      throw new Error("Fantrax league metadata is missing teamInfo");
-    const teams = Object.values(info.teamInfo);
-    if (!teams.length || teams.some((t) => !t.id || !t.name))
+    const result = payload.responses?.[0];
+    const teams = result?.data?.fantasyTeams;
+    if (
+      payload.pageError ||
+      result?.pageError ||
+      result?.errors?.length ||
+      !Array.isArray(teams) ||
+      !teams.length
+    ) {
+      throw new Error(
+        "Fantrax did not return a usable team list. Check the league ID and saved session before retrying.",
+      );
+    }
+    if (
+      teams.some(
+        (team) =>
+          typeof team?.id !== "string" ||
+          !team.id.trim() ||
+          typeof team.name !== "string" ||
+          !team.name.trim(),
+      )
+    )
       throw new Error("Fantrax league metadata has incomplete team IDs/names");
     return teams;
   }

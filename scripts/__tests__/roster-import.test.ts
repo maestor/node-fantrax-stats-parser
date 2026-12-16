@@ -38,19 +38,33 @@ if (process.argv[2] === "--fixture") {
     assert.equal(headers.get("cookie"), "session=fixture");
     assert.equal(init?.redirect, "error");
     assert.ok(headers.get("user-agent"));
-    if (url.pathname.endsWith("getLeagueInfo")) {
+    if (url.pathname === "/fxpa/req") {
       process.stdout.write("FIXTURE league metadata\n");
       assert.equal(url.searchParams.get("leagueId"), "fixture-league");
+      assert.equal(init?.method, "POST");
+      assert.deepEqual(JSON.parse(String(init.body)).msgs, [
+        { method: "getFantasyTeams", data: {} },
+      ]);
+      const fantasyTeams = TEAMS.slice(
+        0,
+        scenario === "strict-missing" ? 1 : 2,
+      ).map((team) => ({ id: `remote-${team.id}`, name: team.presentName }));
+      if (scenario === "invalid-team") fantasyTeams[1].id = "";
+      if (scenario === "missing-list") return Response.json({ responses: [] });
       return Response.json({
-        teamInfo: Object.fromEntries(
-          TEAMS.slice(0, scenario === "strict-missing" ? 1 : 2).map((team) => [
-            `remote-${team.id}`,
-            { id: `remote-${team.id}`, name: team.presentName },
-          ]),
-        ),
+        pageError: scenario === "page-error",
+        responses: [
+          {
+            data: { fantasyTeams },
+            pageError: scenario === "result-error",
+            errors:
+              scenario === "team-error" ? [{ message: "do-not-send" }] : [],
+          },
+        ],
       });
     }
     assert.equal(url.pathname, "/fxpa/downloadTeamRosterStats");
+    assert.equal(init?.method ?? "GET", "GET");
     const teamId = url.searchParams.get("teamId");
     assert.ok(teamId);
     assert.equal(url.searchParams.get("statsType"), "3");
@@ -109,13 +123,14 @@ if (process.argv[2] === "--fixture") {
     ...(scenario === "remaining" ? [] : [`--year=${year}`]),
     "--pause=0",
     "--concurrency=2",
-    ...(scenario === "strict-missing" ? ["--strict"] : []),
+    ...(report === "regular" && year === CURRENT_SEASON ? ["--strict"] : []),
     `--out=${outDir}`,
   ];
   await import(`../../src/playwright/import-league-${report}.js`);
   process.stdout.write(`FIXTURE maximum concurrent exports ${maxActive}\n`);
 } else {
-  for (const [scenario, report, year, defaultOut] of [
+  const teamListError = /team list.*saved session/i;
+  for (const [scenario, report, year, defaultOut, metadataFailure] of [
     ["retry", "regular", CURRENT_SEASON, false],
     ["success", "regular", 2012, true],
     ["success", "playoffs", 2012, true],
@@ -125,7 +140,24 @@ if (process.argv[2] === "--fixture") {
     ["expired", "playoffs", 2025, true],
     ["existing", "regular", 2012, false],
     ["remaining", "playoffs", 2012, false],
-    ["strict-missing", "regular", CURRENT_SEASON, false],
+    [
+      "strict-missing",
+      "regular",
+      CURRENT_SEASON,
+      true,
+      /regular import is incomplete/,
+    ],
+    ["team-error", "regular", CURRENT_SEASON, true, teamListError],
+    ["page-error", "regular", CURRENT_SEASON, true, teamListError],
+    ["result-error", "regular", CURRENT_SEASON, true, teamListError],
+    ["missing-list", "regular", CURRENT_SEASON, true, teamListError],
+    [
+      "invalid-team",
+      "regular",
+      CURRENT_SEASON,
+      true,
+      /incomplete team IDs\/names/,
+    ],
   ] as const) {
     test(
       `roster import: ${report} ${year} ${scenario}`,
@@ -248,7 +280,10 @@ if (process.argv[2] === "--fixture") {
             child.once("error", reject);
             child.once("close", resolve);
           });
-          const fails = scenario === "exhausted" || scenario === "expired" || scenario === "strict-missing";
+          const fails =
+            scenario === "exhausted" ||
+            scenario === "expired" ||
+            !!metadataFailure;
           assert.equal(code, fails ? 1 : 0, output);
           assert.doesNotMatch(
             output,
@@ -266,8 +301,8 @@ if (process.argv[2] === "--fixture") {
             );
             return;
           }
-          if (scenario === "strict-missing") {
-            assert.match(output, /regular import is incomplete/);
+          if (metadataFailure) {
+            assert.match(output, metadataFailure);
             assert.doesNotMatch(output, /FIXTURE export|FIXTURE pipeline/);
             return;
           }

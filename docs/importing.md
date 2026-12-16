@@ -182,7 +182,7 @@ Notes:
 
 The importer uses roster-by-date mode and includes both `startDate` and `endDate` from the synced season period dates.
 
-It resolves season-specific team IDs through Fantrax's league-info feed and calls the same CSV endpoint used by the roster page's export button. Both current and historical seasons use Full Fantasy Team stats. The saved cookies are sent only to matching Fantrax hosts and paths; login renewal remains a separate operation.
+The importer uses the saved Fantrax session to fetch the standings page's team list and resolve season-specific team IDs. It needs no separate developer API key. It downloads Full Fantasy Team stats for current and historical seasons through the roster page's CSV export endpoint. Saved cookies are sent only to matching Fantrax hosts and paths.
 
 Downloads run with four workers by default. Each team download gets up to three attempts, waiting 2 seconds before the second attempt and 4 seconds before the third. Authentication rejection stops the run with a login-renewal message. `--pause` applies between downloads in each worker.
 
