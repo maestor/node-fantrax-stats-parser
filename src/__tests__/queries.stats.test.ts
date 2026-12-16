@@ -71,7 +71,7 @@ describe("db/queries", () => {
           rows,
         });
 
-        const result = await getPlayersFromDb("1", 2024, "regular");
+        const result = await getPlayersFromDb("1", [2024], "regular");
 
         expect(mockExecute).toHaveBeenCalledWith({
           sql: expect.stringContaining("games > 0"),
@@ -106,13 +106,13 @@ describe("db/queries", () => {
           rows,
         });
 
-        const result = await getPlayersFromDb("1", 2024, "regular");
+        const result = await getPlayersFromDb("1", [2024], "regular");
         expect(result[0].id).toBe("00qs7");
       });
 
       test("returns empty array when no rows", async () => {
         mockExecute.mockResolvedValue({ rows: [] });
-        const result = await getPlayersFromDb("1", 2024, "regular");
+        const result = await getPlayersFromDb("1", [2024], "regular");
         expect(result).toEqual([]);
       });
     });
@@ -164,7 +164,7 @@ describe("db/queries", () => {
           rows,
         });
 
-        const result = await getGoaliesFromDb("1", 2024, "regular");
+        const result = await getGoaliesFromDb("1", [2024], "regular");
 
         expect(mockExecute).toHaveBeenCalledWith({
           sql: expect.stringContaining("games > 0"),
@@ -199,7 +199,7 @@ describe("db/queries", () => {
           rows,
         });
 
-        const result = await getGoaliesFromDb("1", 2024, "regular");
+        const result = await getGoaliesFromDb("1", [2024], "regular");
         expect(result[0].id).toBe("g007");
       });
 
@@ -226,7 +226,7 @@ describe("db/queries", () => {
           ],
         });
 
-        const result = await getGoaliesFromDb("1", 2024, "regular");
+        const result = await getGoaliesFromDb("1", [2024], "regular");
 
         expect(result[0].gaa).toBe("0.00");
         expect(result[0].savePercent).toBe("0.000");
@@ -234,7 +234,7 @@ describe("db/queries", () => {
 
       test("returns empty array when no rows", async () => {
         mockExecute.mockResolvedValue({ rows: [] });
-        const result = await getGoaliesFromDb("1", 2024, "regular");
+        const result = await getGoaliesFromDb("1", [2024], "regular");
         expect(result).toEqual([]);
       });
     });

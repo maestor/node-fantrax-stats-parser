@@ -349,7 +349,9 @@ export const registerPlayerRouteIntegrationTests = (): void => {
         });
         const res = createResponse();
 
+        const reads = jest.spyOn(db.db, "execute");
         await getPlayersCombined(asRouteReq<CombinedRouteReq>(req), res);
+        expect(reads).toHaveBeenCalledTimes(1);
 
         const body = getJsonBody<Array<Record<string, unknown>>>(res);
         expect(res.statusCode).toBe(HTTP_STATUS.OK);

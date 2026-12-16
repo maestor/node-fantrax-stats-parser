@@ -20,7 +20,7 @@ import {
   formatOptionalGoalieGaa,
   formatOptionalGoalieSavePercent,
 } from "../shared/goalie-rates.js";
-import type { CsvReport } from "../shared/types/core.js";
+import type { CsvReport, Report } from "../shared/types/core.js";
 import { FINALS_STAT_KEYS } from "../features/finals/types.js";
 
 /** Cast DB rows to a known shape. Trust the schema — no runtime validation. */
@@ -144,34 +144,52 @@ const mapGoalieRow = (row: GoalieRow): GoalieWithSeason => ({
   season: row.season,
 });
 
+const rosterFilter = (
+  teamId: string,
+  seasons: readonly number[],
+  report: Report,
+) => {
+  const reports = report === "both" ? ["regular", "playoffs"] : [report];
+  // Merging keeps the first name and position. Read regular rows first,
+  // then playoffs, preserving season and import order within each report.
+  return {
+    sql: `WHERE team_id = ? AND season IN (${seasons.map(() => "?").join(", ")})
+            AND report_type IN (${reports.map(() => "?").join(", ")}) AND games > 0
+          ORDER BY report_type DESC, season, id`,
+    args: [teamId, ...seasons, ...reports],
+  };
+};
+
 export const getPlayersFromDb = async (
   teamId: string,
-  season: number,
-  reportType: CsvReport
+  seasons: readonly number[],
+  report: Report,
 ): Promise<PlayerWithSeason[]> => {
+  const filter = rosterFilter(teamId, seasons, report);
   const db = getDbClient();
   const result = await db.execute({
     sql: `SELECT player_id, name, position, games, goals, assists, points, plus_minus,
                  penalties, shots, ppp, shp, hits, blocks, season
           FROM players
-          WHERE team_id = ? AND season = ? AND report_type = ? AND games > 0`,
-    args: [teamId, season, reportType],
+          ${filter.sql}`,
+    args: filter.args,
   });
   return castRows<PlayerRow>(result.rows).map(mapPlayerRow);
 };
 
 export const getGoaliesFromDb = async (
   teamId: string,
-  season: number,
-  reportType: CsvReport
+  seasons: readonly number[],
+  report: Report,
 ): Promise<GoalieWithSeason[]> => {
+  const filter = rosterFilter(teamId, seasons, report);
   const db = getDbClient();
   const result = await db.execute({
     sql: `SELECT goalie_id, name, games, wins, saves, shutouts, goals, assists, points,
                  penalties, ppp, shp, gaa, save_percent, season
           FROM goalies
-          WHERE team_id = ? AND season = ? AND report_type = ? AND games > 0`,
-    args: [teamId, season, reportType],
+          ${filter.sql}`,
+    args: filter.args,
   });
   return castRows<GoalieRow>(result.rows).map(mapGoalieRow);
 };

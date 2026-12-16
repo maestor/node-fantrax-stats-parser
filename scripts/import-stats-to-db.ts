@@ -23,6 +23,7 @@ import {
 } from "../src/features/fantrax/entities.js";
 import { mapGoalieData, mapPlayerData } from "../src/features/stats/mapping.js";
 import type { RawData } from "../src/features/stats/types.js";
+import { buildInsertStatements } from "../src/db/insert.js";
 import { getDbClient } from "../src/db/client.js";
 import {
   parseReportTypeArg,
@@ -30,6 +31,51 @@ import {
   parseTeamIdArgs,
 } from "./csv-filters.js";
 import { parseCsvFile } from "./csv.js";
+
+type RosterRow = Omit<RawData, "season">;
+
+// The daily staging step already cleans both sections. Require the expected
+// stat offsets before skipping handle-csv for a directly supplied file.
+const isNormalizedRoster = (rows: RosterRow[]): boolean => {
+  if (rows[0]?.Skaters !== "Skaters") return false;
+  let goalies = false;
+  for (const row of rows) {
+    if (!row.Skaters) return false;
+    if (row.Skaters === "Goalies") goalies = true;
+    if (row.Skaters === "ID") {
+      if (row.field2 !== "Pos" || row.field8 !== "GP") return false;
+      if (goalies ? row.field19 !== "SHP" : row.field18 !== "Blk") return false;
+    }
+    // Leave malformed goalie positions to the existing CSV correction.
+    if (goalies && row.Skaters.startsWith("*") && row.field2 !== "G") return false;
+  }
+  return goalies;
+};
+
+const readRoster = async (filePath: string): Promise<RosterRow[]> => {
+  const rows = await parseCsvFile<RosterRow>(filePath);
+  if (isNormalizedRoster(rows)) return rows;
+
+  const normalizedPath = path.join(
+    os.tmpdir(),
+    `ffhl-import-${process.pid}-${Date.now()}-${path.basename(filePath)}`,
+  );
+  try {
+    const normalize = spawnSync(
+      "bash",
+      ["scripts/handle-csv.sh", filePath, normalizedPath],
+      { encoding: "utf8" },
+    );
+    if (normalize.status !== 0) {
+      throw new Error(
+        `CSV normalization failed for ${filePath}: ${normalize.stderr || normalize.stdout || "unknown error"}`,
+      );
+    }
+    return await parseCsvFile<RosterRow>(normalizedPath);
+  } finally {
+    fs.rmSync(normalizedPath, { force: true });
+  }
+};
 
 const main = async () => {
   const args = process.argv.slice(2);
@@ -40,11 +86,6 @@ const main = async () => {
   const dryRun = args.includes("--dry-run");
 
   const csvDir = path.resolve(process.cwd(), "csv");
-  const csvHandlerScript = path.resolve(
-    process.cwd(),
-    "scripts",
-    "handle-csv.sh",
-  );
   const db = getDbClient();
 
   console.log("📥 Starting database import...");
@@ -105,29 +146,9 @@ const main = async () => {
         continue;
 
       const filePath = path.join(teamDir, file);
-      const normalizedPath = path.join(
-        os.tmpdir(),
-        `ffhl-import-${process.pid}-${team.id}-${Date.now()}-${file}`,
-      );
 
       try {
-        // Always normalize via handle-csv so DB import works even if csv/<teamId>/ contains raw Fantrax exports.
-        const normalize = spawnSync(
-          "bash",
-          [csvHandlerScript, filePath, normalizedPath],
-          {
-            encoding: "utf8",
-          },
-        );
-        if (normalize.status !== 0) {
-          throw new Error(
-            `CSV normalization failed for ${file}: ${normalize.stderr || normalize.stdout || "unknown error"}`,
-          );
-        }
-
-        const rawData = await parseCsvFile<Omit<RawData, "season">>(
-          normalizedPath,
-        );
+        const rawData = await readRoster(filePath);
         const dataWithSeason: RawData[] = rawData.map((item) => ({
           ...item,
           season,
@@ -141,10 +162,10 @@ const main = async () => {
           includeZeroGames: true,
           excludeStatusDashZeroGames: reportType === "playoffs",
         });
-        const playersMissingId = players.filter((p) => !p.id).length;
-        const goaliesMissingId = goalies.filter((g) => !g.id).length;
         const playersToImport = players.filter((p) => p.id);
         const goaliesToImport = goalies.filter((g) => g.id);
+        const playersMissingId = players.length - playersToImport.length;
+        const goaliesMissingId = goalies.length - goaliesToImport.length;
         const fantraxEntities = collectFantraxEntitiesFromStats({
           players: playersToImport,
           goalies: goaliesToImport,
@@ -175,13 +196,9 @@ const main = async () => {
               sql: "DELETE FROM goalies WHERE team_id = ? AND season = ? AND report_type = ?",
               args: [team.id, season, reportType],
             },
-          ];
-
-          for (const player of playersToImport) {
-            statements.push({
-              sql: `INSERT INTO players (team_id, season, report_type, player_id, name, position, games, goals, assists, points, plus_minus, penalties, shots, ppp, shp, hits, blocks)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-              args: [
+            ...buildInsertStatements(
+              `INSERT INTO players (team_id, season, report_type, player_id, name, position, games, goals, assists, points, plus_minus, penalties, shots, ppp, shp, hits, blocks)`,
+              playersToImport.map((player) => [
                 team.id,
                 season,
                 reportType,
@@ -199,15 +216,11 @@ const main = async () => {
                 player.shp,
                 player.hits,
                 player.blocks,
-              ],
-            });
-          }
-
-          for (const goalie of goaliesToImport) {
-            statements.push({
-              sql: `INSERT INTO goalies (team_id, season, report_type, goalie_id, name, games, wins, saves, shutouts, goals, assists, points, penalties, ppp, shp, gaa, save_percent)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-              args: [
+              ]),
+            ),
+            ...buildInsertStatements(
+              `INSERT INTO goalies (team_id, season, report_type, goalie_id, name, games, wins, saves, shutouts, goals, assists, points, penalties, ppp, shp, gaa, save_percent)`,
+              goaliesToImport.map((goalie) => [
                 team.id,
                 season,
                 reportType,
@@ -225,9 +238,9 @@ const main = async () => {
                 goalie.shp,
                 goalie.gaa ? parseFloat(goalie.gaa) : null,
                 goalie.savePercent ? parseFloat(goalie.savePercent) : null,
-              ],
-            });
-          }
+              ]),
+            ),
+          ];
 
           await db.batch(statements, "write");
 
@@ -247,10 +260,6 @@ const main = async () => {
       } catch (error) {
         console.error(`  ❌ Error importing ${file}:`, error);
         errors++;
-      } finally {
-        if (fs.existsSync(normalizedPath)) {
-          fs.unlinkSync(normalizedPath);
-        }
       }
     }
   }

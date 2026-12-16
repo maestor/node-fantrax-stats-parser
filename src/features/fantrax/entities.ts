@@ -1,4 +1,5 @@
 import type { InStatement } from "@libsql/client";
+import { buildInsertStatements } from "../../db/insert.js";
 
 import type {
   GoalieWithSeason,
@@ -15,13 +16,15 @@ export type FantraxEntity = {
   lastSeenSeason: number;
 };
 
-const FANTRAX_ENTITY_UPSERT_SQL = `INSERT INTO fantrax_entities (
+const FANTRAX_ENTITY_INSERT_SQL = `INSERT INTO fantrax_entities (
   fantrax_id,
   name,
   position,
   first_seen_season,
   last_seen_season
-) VALUES (?, ?, ?, ?, ?)
+)`;
+
+const FANTRAX_ENTITY_CONFLICT_SQL = `
 ON CONFLICT(fantrax_id) DO UPDATE SET
   first_seen_season = MIN(fantrax_entities.first_seen_season, excluded.first_seen_season),
   last_seen_season = MAX(fantrax_entities.last_seen_season, excluded.last_seen_season),
@@ -107,13 +110,14 @@ export const collectFantraxEntitiesFromStats = (args: {
 export const buildFantraxEntityUpsertStatements = (
   entities: readonly FantraxEntity[],
 ): InStatement[] =>
-  entities.map((entity) => ({
-    sql: FANTRAX_ENTITY_UPSERT_SQL,
-    args: [
+  buildInsertStatements(
+    FANTRAX_ENTITY_INSERT_SQL,
+    entities.map((entity) => [
       entity.fantraxId,
       entity.name,
       entity.position,
       entity.firstSeenSeason,
       entity.lastSeenSeason,
-    ],
-  }));
+    ]),
+    FANTRAX_ENTITY_CONFLICT_SQL,
+  );
