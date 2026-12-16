@@ -202,6 +202,10 @@ describe("stats import command highlight refresh", () => {
             "(1 players, 0 goalies, 1 Fantrax entities)",
           );
         }
+        const revision = await context.db.execute(
+          "SELECT value FROM import_metadata WHERE key = 'stats_history'",
+        );
+        expect(revision.rows).toHaveLength(current || dryRun ? 0 : 1);
         const after = JSON.parse(await fs.readFile(snapshotFile, "utf8"));
         if (!current || dryRun) {
           expect(after).toEqual(before);

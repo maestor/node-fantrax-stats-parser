@@ -12,7 +12,14 @@ const DEFAULT_SNAPSHOT_DIR = path.resolve(
 const DEFAULT_SNAPSHOT_PREFIX = "snapshots";
 const DEFAULT_CACHE_TTL_MS = 60_000;
 
+export type SnapshotDescriptor = {
+  key: string;
+  bytes: number;
+  version?: string;
+};
+
 type SnapshotCacheEntry = {
+  objectKey: string;
   expiresAt: number;
   value: unknown | null;
 };
@@ -40,7 +47,7 @@ const parsePositiveInt = (value: string | undefined): number | undefined => {
 const normalizeSnapshotKey = (snapshotKey: string): string =>
   snapshotKey.replace(/^\/+/, "").replace(/\.json$/u, "");
 
-const isMissingObjectError = (error: unknown): boolean => {
+export const isMissingObjectError = (error: unknown): boolean => {
   if (!(error instanceof Error)) return false;
   const maybeStatus = (
     error as Error & { $metadata?: { httpStatusCode?: number } }
@@ -104,7 +111,7 @@ export const createSnapshotR2Client = (): S3Client => {
   return snapshotR2Client;
 };
 
-const readLocalSnapshot = async (
+export const readLocalSnapshot = async (
   snapshotKey: string,
 ): Promise<string | null> => {
   try {
@@ -117,7 +124,9 @@ const readLocalSnapshot = async (
   }
 };
 
-const readR2Snapshot = async (snapshotKey: string): Promise<string | null> => {
+export const readR2Snapshot = async (
+  snapshotKey: string,
+): Promise<string | null> => {
   const bucketName = getSnapshotBucketName();
   if (!bucketName || !isR2SnapshotConfigAvailable()) return null;
 
@@ -142,34 +151,47 @@ export const loadSnapshot = async <T>(
   snapshotKey: string,
 ): Promise<T | null> => {
   const normalizedKey = normalizeSnapshotKey(snapshotKey);
+  let objectKey = normalizedKey;
+  if (normalizedKey.includes("/combined/")) {
+    const manifest = await loadSnapshot<{ snapshots: SnapshotDescriptor[] }>(
+      "manifest",
+    );
+    const version = manifest?.snapshots.find(
+      (entry) => entry.key === normalizedKey,
+    )?.version;
+    if (version) objectKey = `versions/${version}/${normalizedKey}`;
+  }
   const cached = snapshotCache.get(normalizedKey);
-  if (cached && cached.expiresAt > Date.now()) {
+  if (cached?.objectKey === objectKey && cached.expiresAt > Date.now()) {
     return cached.value as T | null;
   }
 
-  const inflight = snapshotInflight.get(normalizedKey);
+  const inflight = snapshotInflight.get(objectKey);
   if (inflight) {
     return inflight as Promise<T | null>;
   }
 
   const loadPromise = (async () => {
     const raw =
-      (await readLocalSnapshot(normalizedKey)) ??
-      (await readR2Snapshot(normalizedKey));
+      objectKey === SNAPSHOT_MANIFEST_KEY && isR2SnapshotConfigAvailable()
+        ? await readR2Snapshot(objectKey)
+        : ((await readLocalSnapshot(objectKey)) ??
+          (await readR2Snapshot(objectKey)));
     const value = raw === null ? null : (JSON.parse(raw) as T);
     snapshotCache.set(normalizedKey, {
+      objectKey,
       value,
       expiresAt: Date.now() + getSnapshotCacheTtlMs(),
     });
     return value;
   })();
 
-  snapshotInflight.set(normalizedKey, loadPromise);
+  snapshotInflight.set(objectKey, loadPromise);
 
   try {
     return (await loadPromise) as T | null;
   } finally {
-    snapshotInflight.delete(normalizedKey);
+    snapshotInflight.delete(objectKey);
   }
 };
 

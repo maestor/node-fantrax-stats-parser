@@ -242,6 +242,12 @@ const main = async () => {
             ),
           ];
 
+          if (season !== CURRENT_SEASON) {
+            statements.push({
+              sql: "INSERT OR REPLACE INTO import_metadata (key, value) VALUES ('stats_history', ?)",
+              args: [crypto.randomUUID()],
+            });
+          }
           await db.batch(statements, "write");
 
           console.log(

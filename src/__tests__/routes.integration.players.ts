@@ -17,6 +17,99 @@ type CombinedRouteReq = Parameters<typeof getPlayersCombined>[0];
 
 export const registerPlayerRouteIntegrationTests = (): void => {
   describe("player routes", () => {
+    test("revalidates the same URL after publication and falls back if its object disappears", async () => {
+      const db = await createIntegrationDb();
+      const clock = jest.spyOn(Date, "now");
+      const key = "players/combined/regular/team-1";
+      const request = async (etag = "") => {
+        const res = createResponse();
+        await getPlayersCombined(
+          asRouteReq<CombinedRouteReq>(
+            createRequest({
+              method: "GET",
+              url: "/players/combined/regular?teamId=1",
+              params: { reportType: "regular" },
+              headers: { "if-none-match": etag },
+            }),
+          ),
+          res,
+        );
+        return res;
+      };
+      try {
+        await writeSnapshot(db.snapshotDir, key, ["legacy"]);
+        const first = await request();
+        expect(getJsonBody(first)).toEqual(["legacy"]);
+        const etag = String(first.getHeader("etag"));
+        await writeSnapshot(db.snapshotDir, `versions/new/${key}`, ["updated"]);
+        await writeSnapshot(db.snapshotDir, "manifest", {
+          snapshots: [{ key, version: "new" }],
+        });
+        clock.mockReturnValue(Date.now() + 61000);
+        const next = await request(etag);
+        expect(getJsonBody(next)).toEqual(["updated"]);
+        expect((await request(String(next.getHeader("etag")))).statusCode).toBe(
+          304,
+        );
+        await writeSnapshot(db.snapshotDir, "manifest", {
+          snapshots: [{ key, version: "missing" }],
+        });
+        clock.mockReturnValue(Date.now() + 61000);
+        expect((await request()).getHeader("x-stats-data-source")).toBe("db");
+      } finally {
+        clock.mockRestore();
+        await db.cleanup();
+      }
+    });
+
+    test.each(["season", "combined"])(
+      "expires DB responses for %s queries",
+      async (kind) => {
+        const db = await createIntegrationDb();
+        const clock = jest.spyOn(Date, "now");
+        try {
+          const route =
+            kind === "season" ? getPlayersSeason : getPlayersCombined;
+          const url =
+            kind === "season"
+              ? "/players/season/regular/2024?teamId=1"
+              : "/players/combined/regular?teamId=1&startFrom=2024";
+          const read = async () => {
+            const res = createResponse();
+            await route(
+              asRouteReq<SeasonRouteReq>(
+                createRequest({
+                  method: "GET",
+                  url,
+                  params: { reportType: "regular", season: "2024" },
+                }),
+              ),
+              res,
+            );
+            return getJsonBody(res);
+          };
+          expect(await read()).toEqual([]);
+          await db.insertPlayers([
+            {
+              teamId: "1",
+              reportType: "regular",
+              season: 2024,
+              playerId: "new",
+              name: "New",
+              games: 5,
+            },
+          ]);
+          clock.mockReturnValue(Date.now() + 15001);
+          expect(await read()).toEqual([
+            expect.objectContaining({ id: "new" }),
+          ]);
+        } finally {
+          clock.mockRestore();
+          await db.cleanup();
+        }
+      },
+    );
+
     test("returns 400 for unavailable playoff season using the real DB season lookup", async () => {
       const db = await createIntegrationDb();
 

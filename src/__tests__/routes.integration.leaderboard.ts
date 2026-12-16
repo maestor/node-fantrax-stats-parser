@@ -864,7 +864,7 @@ export const registerLeaderboardRouteIntegrationTests = (): void => {
           expect(res.getHeader("etag")).toBe(etag);
           expect(res.getHeader("x-stats-data-source")).toBe("db");
           expect(res.getHeader("cache-control")).toBe(
-            "public, max-age=0, s-maxage=31536000, stale-while-revalidate=60",
+            "public, max-age=0, s-maxage=15, must-revalidate",
           );
           expect(res.getHeader("vary")).toBe(
             "accept-encoding, authorization, x-api-key",
